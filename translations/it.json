@@ -1,0 +1,26 @@
+{
+  "settings": {
+    "hold_ms": {
+      "label": "Durata della pressione (ms)",
+      "description": "Per quanto tempo tenere premuto un tasto trigger prima che si apra la finestra di attivazione."
+    },
+    "activation_window_ms": {
+      "label": "Finestra di attivazione (ms)",
+      "description": "Tempo disponibile, dopo il rilevamento della pressione, per premere il tasto attivatore prima che il gesto venga annullato."
+    },
+    "activator_key": {
+      "label": "Tasto attivatore",
+      "description": "Tasto da premere mentre tieni premuto un tasto trigger per aprire il selettore. Predefinito: space. Il selettore non prende mai il focus della tastiera, quindi ogni pressione arriva all'app in primo piano e viene sostituita dall'accento scelto."
+    },
+    "backspace_before_inject": {
+      "label": "Cancella prima di inserire",
+      "description": "Cancella esattamente 2 caratteri (il tasto trigger e il tasto attivatore trapelato) prima di digitare l'accento selezionato. La cancellazione e l'accento vengono inviati in una sola chiamata a wtype e non vengono mai ripetuti."
+    }
+  },
+  "panel": {
+    "title": "Accento rapido",
+    "hint": "Spazio: successivo · Rilascia trigger: inserisci · Esc: annulla",
+    "no_trigger": "Nessun trigger attivo",
+    "selected": "Selezionato"
+  }
+}

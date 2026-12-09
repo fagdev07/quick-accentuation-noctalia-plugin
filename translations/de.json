@@ -1,0 +1,26 @@
+{
+  "settings": {
+    "hold_ms": {
+      "label": "Haltedauer (ms)",
+      "description": "Wie lange eine Auslösetaste gehalten werden muss, bevor sich das Aktivierungsfenster öffnet."
+    },
+    "activation_window_ms": {
+      "label": "Aktivierungsfenster (ms)",
+      "description": "Zeit nach dem Erkennen des Haltens, um die Aktivierungstaste zu drücken, bevor die Geste abgebrochen wird."
+    },
+    "activator_key": {
+      "label": "Aktivierungstaste",
+      "description": "Taste, die beim Halten einer Auslösetaste gedrückt wird, um die Auswahl zu öffnen. Standard: space. Die Auswahl übernimmt nie den Tastaturfokus, daher erreicht jeder Tastendruck die fokussierte App und wird durch den gewählten Akzent ersetzt."
+    },
+    "backspace_before_inject": {
+      "label": "Vor dem Einfügen löschen",
+      "description": "Löscht genau 2 Zeichen (die Auslösetaste und die durchgereichte Aktivierungstaste), bevor der gewählte Akzent eingegeben wird. Löschung und Akzent werden in einem einzigen wtype-Aufruf gesendet und nie wiederholt."
+    }
+  },
+  "panel": {
+    "title": "Schnellakzent",
+    "hint": "Leertaste: weiter · Auslöser loslassen: einfügen · Esc: abbrechen",
+    "no_trigger": "Kein aktiver Auslöser",
+    "selected": "Ausgewählt"
+  }
+}

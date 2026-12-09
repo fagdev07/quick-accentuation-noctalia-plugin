@@ -1,9 +1,3 @@
---!nonstrict
--- Quick Accentuation config panel
--- Dynamic trigger/variant editor. Stores config as triggers.conf:
---   CHAR=variant1,variant2,...
--- Helper watches this file and reloads automatically.
-
 local triggers = {}
 local statusMsg = ""
 
@@ -28,7 +22,6 @@ local function defaultTriggers()
     }
 end
 
--- ASCII-safe encoding to avoid noctalia.writeFile unicode corruption.
 local function utf8ToCodepoints(s)
     local cps = {}
     local i = 1
@@ -61,8 +54,6 @@ local function utf8ToCodepoints(s)
     return cps
 end
 
--- First UTF-8 codepoint of s, rebuilt as a valid UTF-8 string. Never return a
--- partial byte sequence: a broken trigger would be silently ignored.
 local function firstUtf8Char(s)
     local cp = utf8ToCodepoints(tostring(s or ""))[1]
     if cp == nil then return "" end
@@ -78,14 +69,12 @@ local function escapeAscii(s)
     local cps = utf8ToCodepoints(tostring(s or ""))
     local out = {}
     for _, cp in cps do
-        -- '=' is the CHAR=variants delimiter, so escape it as well.
-        if cp >= 32 and cp < 127 and cp ~= 92 and cp ~= 61 then
+                if cp >= 32 and cp < 127 and cp ~= 92 and cp ~= 61 then
             table.insert(out, string.char(cp))
         elseif cp == 10 then
             table.insert(out, "\\n")
         elseif cp == 13 then
-            -- skip
-        else
+                    else
             table.insert(out, string.format("\\u%04X", cp))
         end
     end
@@ -94,8 +83,7 @@ end
 
 local function decodeEscapes(s)
     if type(s) ~= "string" then return "" end
-    -- decode \uXXXX escapes
-    local result = {}
+        local result = {}
     local i = 1
     local n = #s
     while i <= n do
@@ -103,8 +91,7 @@ local function decodeEscapes(s)
             local hex = string.sub(s, i + 2, i + 5)
             local cp = tonumber(hex, 16)
             if cp then
-                -- encode codepoint as UTF-8
-                if cp < 128 then
+                                if cp < 128 then
                     table.insert(result, string.char(cp))
                 elseif cp < 2048 then
                     table.insert(result, string.char(192 + math.floor(cp / 64), 128 + (cp % 64)))
@@ -191,9 +178,7 @@ local render
 
 local function setChar(slot, value)
     if triggers[slot] then
-        -- One whole UTF-8 codepoint, not one byte (the daemon rejects a split
-        -- multi-byte sequence, so the trigger would look saved but never fire).
-        triggers[slot].char = firstUtf8Char(string.lower(tostring(value or "")))
+                        triggers[slot].char = firstUtf8Char(string.lower(tostring(value or "")))
         save()
         render()
     end

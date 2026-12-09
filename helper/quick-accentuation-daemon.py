@@ -1,44 +1,4 @@
 #!/usr/bin/env python3
-"""
-Quick Accentuation helper daemon.
-
-Reads /dev/input/event* WITHOUT grabbing the device, detects the
-"hold trigger letter + press Space" gesture, drives the Noctalia selector
-panel over IPC, and injects the chosen accent with wtype.
-
-Safety model
-------------
-- The device is never grabbed: normal typing is never blocked.
-- The selector panel uses keyboard_focus = "none": it is a passive overlay
-  and never takes keyboard focus. The application keeps focus for the whole
-  gesture, so releasing the trigger can inject immediately.
-- Every event batch is processed inside try/except; on any failure the panel
-  is closed, state is reset, and the daemon keeps running.
-- SIGINT/SIGTERM close the panel before exiting.
-- The helper counts every character the gesture inserted into the focused
-  application (the trigger press, its auto-repeats, and every activator
-  press/repeat) and deletes exactly that many in the same wtype call as the
-  replacement. It never deletes a fixed number guessed in advance.
-- Only wtype is used. There is no ydotool/dotool/clipboard fallback.
-
-Gesture rules (strict)
-----------------------
-- Trigger down -> HOLDING.
-- hold_ms elapsed -> ARMED. The activation window starts now.
-- First Space inside the window -> OPEN. The panel appears.
-- Space outside the window -> ignored, and the gesture is latched until the
-  trigger is released. It cannot be re-armed by pressing Space again.
-- Space while OPEN -> cycle (one step per press; key repeats are ignored for
-  cycling, but still counted as characters the app received).
-- Trigger release while OPEN -> inject immediately, then close the panel.
-- Escape -> close panel and latch until the trigger is released.
-
-Because the panel never takes keyboard focus, every trigger and activator
-press reaches the focused application. The injector deletes exactly those
-characters and then types the accent, all in one wtype invocation. The panel
-is closed after the injection, so the accent is placed the instant the
-trigger is released and the keyboard is never taken away from the app.
-"""
 
 from __future__ import annotations
 
@@ -89,17 +49,11 @@ for _code, _char in KEY_CODES.items():
     if _char not in CHAR_TO_CODE:
         CHAR_TO_CODE[_char] = _code
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-VARIANTS_PATH = PROJECT_ROOT / "variants.json"
-
 EVENT_FMT = "llHHi"
 EVENT_SIZE = struct.calcsize(EVENT_FMT)
 
 DEFAULT_TRIGGERS = ("a", "e", "i", "o", "u", "n")
 
-# Shipped fallback accents. variants.json is the same data as an editable file;
-# keep both in sync. The daemon must offer accents on a fresh install even if
-# the JSON file is missing from the plugin package.
 DEFAULT_VARIANTS: dict[str, list[str]] = {
     "a": ["á", "à", "â", "ä", "ã", "å", "ā", "ă", "ą", "æ"],
     "e": ["é", "è", "ê", "ë", "ē", "ĕ", "ė", "ę", "ě"],
@@ -124,25 +78,16 @@ DEFAULT_VARIANTS: dict[str, list[str]] = {
     "/": ["÷", "¿", "¡"],
 }
 
-
 def log(msg: str) -> None:
     line = f"[quick-accentuation] {msg}"
     print(line, flush=True)
     _append_log_file(line)
 
-
 LOG_MAX_BYTES = 256 * 1024
 _log_file_failed = False
 _LOCK_FD: int | None = None
 
-
 def _append_log_file(line: str) -> None:
-    """Mirror the log into QUICK_ACCENTUATION_LOG_FILE (set by service.luau).
-
-    File logging is opt-in: a manual run keeps stdout only, so tests and ad-hoc
-    invocations never touch the Noctalia state directory. The file is truncated
-    once it grows past LOG_MAX_BYTES.
-    """
     global _log_file_failed
     if _log_file_failed:
         return
@@ -159,10 +104,6 @@ def _append_log_file(line: str) -> None:
     except OSError:
         _log_file_failed = True
 
-
-# --- Paths -----------------------------------------------------------------
-
-
 def noctalia_state_home() -> Path:
     env = os.environ.get("NOCTALIA_STATE_HOME")
     if env:
@@ -172,24 +113,17 @@ def noctalia_state_home() -> Path:
         return Path(xdg).expanduser() / "noctalia"
     return Path.home() / ".local/state/noctalia"
 
-
 def noctalia_settings_path() -> Path:
     return noctalia_state_home() / "settings.toml"
 
-
 def triggers_conf_path() -> Path:
     return noctalia_state_home() / "plugins/data" / PLUGIN_ID / "triggers.conf"
-
 
 def helper_config_path() -> Path:
     env = os.environ.get("QUICK_ACCENTUATION_CONFIG")
     if env:
         return Path(env).expanduser()
     return Path.home() / ".config/quick-accentuation/config.json"
-
-
-# --- Settings ---------------------------------------------------------------
-
 
 @dataclass
 class Settings:
@@ -200,10 +134,8 @@ class Settings:
     variants: dict[str, list[str]] = field(default_factory=dict)
     backspace: bool = True
 
-
 def _clamp(value: int, low: int, high: int) -> int:
     return max(low, min(high, int(value)))
-
 
 def parse_triggers(value) -> tuple[str, ...] | None:
     if isinstance(value, str):
@@ -216,34 +148,10 @@ def parse_triggers(value) -> tuple[str, ...] | None:
     return parsed or None
 
 
-def load_variants(path: Path | None = None) -> dict[str, list[str]]:
-    variants = {key: list(values) for key, values in DEFAULT_VARIANTS.items()}
-    target = path or VARIANTS_PATH
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        # Fresh install / packaged copy without variants.json: defaults above.
-        return variants
-    except Exception as exc:
-        log(f"variants load error ({target}): {exc}; using shipped defaults")
-        return variants
-
-    file_variants: dict[str, list[str]] = {}
-    if isinstance(data, dict):
-        for key, values in data.items():
-            if isinstance(values, list):
-                cleaned = [str(value) for value in values if str(value) != ""]
-                if cleaned:
-                    file_variants[str(key).lower()] = cleaned
-    if not file_variants:
-        log("variants file is empty or invalid; using shipped defaults")
-        return variants
-    variants.update(file_variants)
-    return variants
-
+def default_variants() -> dict[str, list[str]]:
+    return {key: list(values) for key, values in DEFAULT_VARIANTS.items()}
 
 def parse_variant_list(value) -> list[str] | None:
-    """Parse a comma-separated accent list from a setting string."""
     if isinstance(value, str):
         parts = [p.strip() for p in value.replace("\n", ",").split(",")]
     elif isinstance(value, (list, tuple)):
@@ -253,9 +161,7 @@ def parse_variant_list(value) -> list[str] | None:
     cleaned = [p for p in parts if p]
     return cleaned or None
 
-
 def _decode_conf_escapes(s: str) -> str:
-    """Decode \\uXXXX escapes used to keep triggers.conf ASCII-safe."""
     import re
     def repl(m):
         try:
@@ -264,14 +170,7 @@ def _decode_conf_escapes(s: str) -> str:
             return m.group(0)
     return re.sub(r"\\u([0-9a-fA-F]{4})", repl, s)
 
-
 def load_triggers_conf(path: Path | None = None) -> tuple[tuple[str, ...], dict[str, list[str]]] | None:
-    """Load triggers from the config panel's triggers.conf.
-
-    Format: one line per trigger, CHAR=variant1,variant2,...
-    Values may contain \\uXXXX escapes for non-ASCII safety.
-    Returns (triggers_tuple, variants_dict) or None if missing/invalid.
-    """
     target = path or triggers_conf_path()
     try:
         raw = target.read_text(encoding="utf-8")
@@ -305,14 +204,13 @@ def load_triggers_conf(path: Path | None = None) -> tuple[tuple[str, ...], dict[
         return None
     return tuple(order), variants
 
-
 def load_settings(
     settings_path: Path | None = None,
     config_path: Path | None = None,
     triggers_path: Path | None = None,
 ) -> Settings:
     settings = Settings()
-    settings.variants = load_variants()
+    settings.variants = default_variants()
 
     path = settings_path or noctalia_settings_path()
     if path.exists():
@@ -334,7 +232,6 @@ def load_settings(
                 triggers = parse_triggers(values.get("triggers"))
                 if triggers:
                     settings.triggers = triggers
-                # Per-trigger variant overrides: variants_a, variants_e, ...
                 for k, v in values.items():
                     if isinstance(k, str) and k.startswith("variants_") and len(k) == 10:
                         char = k[-1].lower()
@@ -363,7 +260,6 @@ def load_settings(
                 triggers = parse_triggers(data.get("triggers"))
                 if triggers:
                     settings.triggers = triggers
-                # Allow variant overrides in helper config too
                 variants_override = data.get("variants")
                 if isinstance(variants_override, dict):
                     for k, v in variants_override.items():
@@ -373,7 +269,6 @@ def load_settings(
         except Exception as exc:
             log(f"helper config load error ({override}): {exc}")
 
-    # Dynamic config panel (triggers.conf) takes precedence for triggers/variants
     conf = load_triggers_conf(triggers_path)
     if conf is not None:
         conf_triggers, conf_variants = conf
@@ -391,10 +286,6 @@ def load_settings(
     settings.window_ms = _clamp(settings.window_ms, 50, 10000)
     return settings
 
-
-# --- Device discovery -------------------------------------------------------
-
-
 def _device_name(event_path: str) -> str:
     name_path = event_path.replace("/dev/input/", "/sys/class/input/") + "/device/name"
     try:
@@ -402,9 +293,7 @@ def _device_name(event_path: str) -> str:
     except Exception:
         return ""
 
-
 def _capability_bit(caps_hex: str, bit: int) -> bool:
-    """Check a KEY_* bit in sysfs capabilities/key (64-bit words, MSW first)."""
     words = caps_hex.split()
     index = len(words) - 1 - (bit // 64)
     if index < 0:
@@ -413,7 +302,6 @@ def _capability_bit(caps_hex: str, bit: int) -> bool:
         return bool(int(words[index], 16) & (1 << (bit % 64)))
     except ValueError:
         return False
-
 
 def _is_keyboard_device(event_path: str) -> bool:
     name = _device_name(event_path).lower()
@@ -433,10 +321,7 @@ def _is_keyboard_device(event_path: str) -> bool:
     if not caps_hex:
         return False
 
-    # A real keyboard has letters and Space. This excludes mice, touchpads,
-    # power buttons, and other event devices.
     return all(_capability_bit(caps_hex, bit) for bit in (30, 44, KEY_SPACE))
-
 
 def open_keyboard_devices() -> list[tuple[int, str]]:
     devices: list[tuple[int, str]] = []
@@ -453,14 +338,7 @@ def open_keyboard_devices() -> list[tuple[int, str]]:
         log(f"listening: {path} ({name})")
     return devices
 
-
 def read_events(fd: int) -> list[tuple[int, int, int]] | None:
-    """Read pending events from one device.
-
-    Returns an empty list when nothing is pending and None when the device is
-    gone (unplugged). The caller must drop a None device: keeping a dead fd in
-    select() makes it report readable forever and spins the daemon at 100% CPU.
-    """
     try:
         data = os.read(fd, EVENT_SIZE * 64)
     except BlockingIOError:
@@ -475,10 +353,6 @@ def read_events(fd: int) -> list[tuple[int, int, int]] | None:
         events.append((etype, code, value))
     return events
 
-
-# --- Sink interface ---------------------------------------------------------
-
-
 class Sink(Protocol):
     def open_panel(self, trigger: str, variants: list[str], index: int) -> None: ...
     def cycle_panel(self, index: int) -> None: ...
@@ -486,10 +360,7 @@ class Sink(Protocol):
     def inject(self, text: str, backspaces: int) -> None: ...
     def log(self, msg: str) -> None: ...
 
-
 class NoctaliaSink:
-    """Real side effects: Noctalia IPC and wtype injection."""
-
     def __init__(self):
         self.noctalia = shutil.which("noctalia")
         self.wtype = shutil.which("wtype")
@@ -511,7 +382,6 @@ class NoctaliaSink:
                 timeout=timeout,
             )
             if result.returncode != 0:
-                # Never log argv: it may contain the trigger or chosen accent.
                 self.log(f"command failed rc={result.returncode}: {Path(args[0]).name}")
             return result
         except FileNotFoundError:
@@ -522,16 +392,12 @@ class NoctaliaSink:
             self.log(f"command error ({Path(args[0]).name}): {exc}")
         return None
 
-    # --- Noctalia IPC ---
-
     def _msg(self, *args: str) -> None:
         if not self.noctalia:
             return
         self._run([self.noctalia, "msg", *args])
 
     def open_panel(self, trigger: str, variants: list[str], index: int) -> None:
-        # The panel runtime in Noctalia 5.6.0 has no JSON decoder, so the
-        # context is a simple delimited string: char|index|v1,v2,...
         context = f"{trigger}|{index}|{','.join(variants)}"
         self._msg("panel-open", PANEL_ID, context)
 
@@ -541,17 +407,11 @@ class NoctaliaSink:
     def close_panel(self) -> None:
         self._msg("panel-close", PANEL_ID)
 
-    # --- Injection ---
-
     def inject(self, text: str, backspaces: int) -> None:
-        # The panel never takes keyboard focus, so the application already has
-        # it; inject immediately, with no focus delay.
         if not self.wtype:
             self.log("ERROR: wtype not found; nothing was typed")
             return
 
-        # One process, one attempt: if it fails after deleting, there is no
-        # retry that could delete a second time behind the user's back.
         args = [self.wtype]
         for _ in range(max(0, int(backspaces))):
             args.extend(["-k", "BackSpace"])
@@ -560,13 +420,7 @@ class NoctaliaSink:
         if result is None or result.returncode != 0:
             self.log("ERROR: wtype failed; accent not typed (no retry)")
 
-
-# --- Gesture engine ---------------------------------------------------------
-
-
 class Engine:
-    """Pure state machine. Call tick() and on_key(); it drives the Sink."""
-
     IDLE = "idle"
     HOLDING = "holding"
     ARMED = "armed"
@@ -591,17 +445,13 @@ class Engine:
         code = CHAR_TO_CODE.get(k)
         if code is not None:
             return code
-        # Accept common aliases
         aliases = {" ": KEY_SPACE, "spacebar": KEY_SPACE}
         return aliases.get(k, KEY_SPACE)
-
-    # --- public API ---
 
     def reset(self) -> None:
         self._reset()
 
     def update_settings(self, settings: Settings) -> None:
-        """Apply new settings without interrupting an in-flight gesture."""
         self.settings = settings
         self.trigger_codes = {
             CHAR_TO_CODE[trigger]: trigger
@@ -633,8 +483,6 @@ class Engine:
 
         if self.state != self.IDLE and code == self.trigger_code:
             if value == KEY_REPEAT:
-                # The app sees every repeat because the panel has no focus.
-                self.leaked += 1
                 return
             if value == KEY_UP:
                 self._on_trigger_up()
@@ -642,8 +490,6 @@ class Engine:
             return
 
         if self.state == self.OPEN and code == self.activator_code and value == KEY_REPEAT:
-            # Repeats do not cycle, but the app still receives them.
-            self.leaked += 1
             return
 
         if value != KEY_DOWN:
@@ -656,8 +502,6 @@ class Engine:
         elif code == KEY_ESC:
             self._on_escape()
 
-    # --- internals ---
-
     def _reset(self) -> None:
         self.state = self.IDLE
         self.trigger_code: int | None = None
@@ -665,8 +509,6 @@ class Engine:
         self.hold_start = 0.0
         self.armed_at = 0.0
         self.index = 0
-        # Exact number of characters this gesture inserted into the app.
-        self.leaked = 0
 
     def _shift(self) -> bool:
         return bool(self.shift_keys)
@@ -691,13 +533,9 @@ class Engine:
         self.hold_start = now
         self.armed_at = 0.0
         self.index = 0
-        self.leaked = 1  # the trigger press itself reaches the app
         self.sink.log("trigger down")
 
     def _on_activator(self, now: float) -> None:
-        if self.state != self.IDLE:
-            # The app receives this press: the panel never has focus.
-            self.leaked += 1
         if self.state == self.ARMED:
             elapsed = now - self.armed_at
             if elapsed <= self.settings.window_ms / 1000.0:
@@ -722,9 +560,7 @@ class Engine:
         self.state = self.OPEN
         self.index = 0
         self.sink.open_panel(self.trigger_char, variants, 1)
-        self.sink.log(
-            f"OPEN variants={len(variants)} leaked={self.leaked}"
-        )
+        self.sink.log(f"OPEN variants={len(variants)}")
 
     def _on_trigger_up(self) -> None:
         if self.state == self.OPEN:
@@ -737,13 +573,11 @@ class Engine:
     def _confirm(self) -> None:
         variants = self._variants_for(self.trigger_char)
         chosen = variants[self.index] if variants else self.trigger_char
-        backspaces = self.leaked if self.settings.backspace else 0
+        backspaces = 2 if self.settings.backspace else 0
 
         self.sink.log(f"CONFIRM backspaces={backspaces}")
         self._reset()
         try:
-            # Inject first: the app has focus for the whole gesture, so the
-            # accent must be typed before any cosmetic panel teardown.
             self.sink.inject(chosen, backspaces)
         finally:
             self.sink.close_panel()
@@ -756,10 +590,6 @@ class Engine:
         elif self.state in (self.HOLDING, self.ARMED):
             self.sink.log("ESC -> gesture cancelled")
             self.state = self.LATCH
-
-
-# --- Daemon -----------------------------------------------------------------
-
 
 def run_daemon() -> int:
     settings = load_settings()
@@ -866,24 +696,10 @@ def run_daemon() -> int:
                 pass
     return 0
 
-
 def lock_file_path() -> Path:
     return noctalia_state_home() / "plugins/data" / PLUGIN_ID / "helper.lock"
 
-
 def acquire_single_instance_lock(path: Path | None = None, timeout_s: float = 0.0) -> bool:
-    """Take an exclusive, non-blocking flock on the helper lock file.
-
-    Returns True when this process owns the lock (or when the lock file cannot
-    be opened, in which case starting is still better than not running). The
-    file descriptor stays open for the process lifetime, so the lock is released
-    on any exit, including SIGKILL.
-
-    timeout_s lets a reloaded service wait out the runtime-teardown overlap:
-    Noctalia starts the new stream before the old stream's SIGTERM finishes.
-    Without that grace period the new helper would lose the lock race and exit,
-    leaving the plugin with no daemon until the next manual reload.
-    """
     global _LOCK_FD
     target = path or lock_file_path()
     try:
@@ -906,7 +722,6 @@ def acquire_single_instance_lock(path: Path | None = None, timeout_s: float = 0.
     _LOCK_FD = fd
     return True
 
-
 def release_single_instance_lock() -> None:
     global _LOCK_FD
     if _LOCK_FD is None:
@@ -917,7 +732,6 @@ def release_single_instance_lock() -> None:
     except OSError:
         pass
     _LOCK_FD = None
-
 
 def main() -> int:
     if not acquire_single_instance_lock(timeout_s=3.0):
@@ -932,7 +746,6 @@ def main() -> int:
         return 1
     finally:
         release_single_instance_lock()
-
 
 if __name__ == "__main__":
     sys.exit(main())

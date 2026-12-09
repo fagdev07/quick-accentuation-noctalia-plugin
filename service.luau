@@ -1,21 +1,3 @@
---!nonstrict
--- Quick Accentuation service: owns the Python helper daemon.
---
--- Noctalia plugins run inside the compositor and cannot observe global key
--- holds, so the hold + Space gesture is detected by helper/*.py, which reads
--- /dev/input/event* without ever grabbing the device. This entry only starts
--- that process: the gesture engine lives in the helper, the UI in
--- panel.luau / config.luau.
---
--- Lifetime: noctalia.runStream ties the helper to this entry. Noctalia
--- terminates active streams when the script reloads, the entry is removed,
--- the plugin is disabled/uninstalled, or Noctalia stops. No pkill and no
--- process matching are needed, and one plugin instance cannot kill another.
---
--- runStream only accepts a shell string, so every dynamic path is
--- single-quoted. `exec` replaces the shell with python, making the daemon the
--- direct child that the runtime terminates.
-
 local HELPER_REL = "helper/quick-accentuation-daemon.py"
 
 local streamActive = false
@@ -30,7 +12,6 @@ local function notify(body)
     end)
 end
 
--- POSIX single-quote: close, escaped quote, reopen. Handles apostrophes.
 local function shellQuote(value)
     return "'" .. tostring(value):gsub("'", "'\\''") .. "'"
 end
@@ -62,15 +43,11 @@ local function startHelper()
         .. " exec python3 " .. shellQuote(dir .. "/" .. HELPER_REL)
 
     streamActive = noctalia.runStream(cmd, function(line)
-        -- Surface failures in the Noctalia log; the helper never prints key
-        -- content, only event types, counts and errors.
-        if type(line) ~= "string" then
+                        if type(line) ~= "string" then
             return
         end
         if string.find(line, "no keyboard /dev/input", 1, true) then
-            -- The most common first-install failure; the log alone is easy
-            -- to miss, so tell the user what to fix.
-            log(line)
+                                    log(line)
             notify("No keyboard access. Add your user to the 'input' group, then log out and back in.")
         elseif string.find(line, "ERROR", 1, true) then
             log(line)
@@ -89,12 +66,8 @@ function onEnable()
     startHelper()
 end
 
--- Settings edits do not restart this entry: the helper polls settings.toml
--- and triggers.conf itself every ~2s. This retries only when no stream was
--- started in this script instance.
 function onConfigChanged()
     startHelper()
 end
 
--- Normal service startup (Noctalia start, plugin enable, script reload).
 startHelper()

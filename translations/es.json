@@ -1,0 +1,26 @@
+{
+  "settings": {
+    "hold_ms": {
+      "label": "Duración de la pulsación (ms)",
+      "description": "Cuánto tiempo mantener pulsada una tecla disparadora antes de que se abra la ventana de activación."
+    },
+    "activation_window_ms": {
+      "label": "Ventana de activación (ms)",
+      "description": "Tiempo disponible, tras detectar la pulsación, para presionar la tecla activadora antes de cancelar el gesto."
+    },
+    "activator_key": {
+      "label": "Tecla activadora",
+      "description": "Tecla que se pulsa mientras mantienes una tecla disparadora para abrir el selector. Predeterminada: space. El selector nunca toma el foco del teclado, por lo que cada pulsación llega a la aplicación enfocada y se reemplaza por el acento elegido."
+    },
+    "backspace_before_inject": {
+      "label": "Borrar antes de insertar",
+      "description": "Borra exactamente 2 caracteres (la tecla disparadora y la tecla activadora filtrada) antes de escribir el acento seleccionado. El borrado y el acento se envían en una sola llamada a wtype y nunca se reintentan."
+    }
+  },
+  "panel": {
+    "title": "Acento rápido",
+    "hint": "Espacio: siguiente · Soltar disparador: insertar · Esc: cancelar",
+    "no_trigger": "Sin disparador activo",
+    "selected": "Seleccionado"
+  }
+}

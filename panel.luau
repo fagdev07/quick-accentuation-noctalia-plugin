@@ -1,17 +1,3 @@
---!nonstrict
--- Quick Accentuation selector panel
---
--- A passive overlay: keyboard_focus = "none". The panel never takes the
--- keyboard, so the focused application keeps receiving keys for the whole
--- gesture and the helper can inject the chosen accent the instant the
--- trigger is released. A crashed helper can never trap the keyboard because
--- the panel never owned it.
---
--- The helper owns the gesture state machine. It sends the trigger character
--- and the variant list in the panel-open context as a delimited string
--- ("char|index|v1,v2,..."), then sends the authoritative 1-based index on
--- every cycle, and closes the panel over IPC after injecting.
-
 local state = {
     trigger = "",
     variants = {},
@@ -25,8 +11,6 @@ end
 local function log(msg)
     noctalia.log("[quick-accentuation] " .. msg)
 end
-
--- --- Variants ---------------------------------------------------------------
 
 local function normalizeVariants(char, list)
     if type(list) ~= "table" or #list == 0 then
@@ -44,8 +28,6 @@ local function normalizeVariants(char, list)
     end
     return out
 end
-
--- --- Rendering --------------------------------------------------------------
 
 local function currentChar()
     local value = state.variants[state.index]
@@ -141,17 +123,12 @@ local function render()
     }))
 end
 
--- --- Panel lifecycle --------------------------------------------------------
-
 local function parseContext(context)
     if type(context) ~= "string" or context == "" then
         return nil
     end
 
-    -- Context format: "<char>|<1-based index>|<variant>,<variant>,..."
-    -- Deliberately not JSON: the panel runtime in Noctalia 5.6.0 does not
-    -- expose a JSON decoder, and the helper controls both ends of this string.
-    local char, index_text, packed = string.match(context, "^([^|]*)|([^|]*)|(.*)$")
+                local char, index_text, packed = string.match(context, "^([^|]*)|([^|]*)|(.*)$")
     if char == nil or char == "" or packed == nil then
         return nil
     end

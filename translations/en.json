@@ -10,11 +10,11 @@
     },
     "activator_key": {
       "label": "Activator key",
-      "description": "Key pressed while holding a trigger to open the selector. Default: space. The selector never takes keyboard focus, so every press reaches the focused app and is replaced by the chosen accent."
+      "description": "Key pressed while holding a trigger key to open the selector. Default: space. The selector never takes keyboard focus, so each press reaches the focused app and is replaced by the chosen accent."
     },
     "backspace_before_inject": {
       "label": "Backspace before inject",
-      "description": "Delete the trigger press, its auto-repeats and every activator press before typing the selected accent. All deletions and the accent go in one wtype call and are never retried."
+      "description": "Delete exactly 2 characters (the trigger key and the leaked activator key) before typing the selected accent. The deletion and the accent are sent in one wtype call and never retried."
     }
   },
   "panel": {

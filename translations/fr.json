@@ -1,0 +1,26 @@
+{
+  "settings": {
+    "hold_ms": {
+      "label": "Durée du maintien (ms)",
+      "description": "Durée pendant laquelle maintenir une touche déclencheur avant l'ouverture de la fenêtre d'activation."
+    },
+    "activation_window_ms": {
+      "label": "Fenêtre d'activation (ms)",
+      "description": "Temps disponible, après la détection du maintien, pour appuyer sur la touche d'activation avant l'annulation du geste."
+    },
+    "activator_key": {
+      "label": "Touche d'activation",
+      "description": "Touche à appuyer tout en maintenant une touche déclencheur pour ouvrir le sélecteur. Par défaut : space. Le sélecteur ne prend jamais le focus clavier, donc chaque appui atteint l'application active et est remplacé par l'accent choisi."
+    },
+    "backspace_before_inject": {
+      "label": "Effacer avant d'insérer",
+      "description": "Supprime exactement 2 caractères (la touche déclencheur et la touche d'activation captée) avant de saisir l'accent sélectionné. La suppression et l'accent sont envoyés en un seul appel à wtype et ne sont jamais réessayés."
+    }
+  },
+  "panel": {
+    "title": "Accent rapide",
+    "hint": "Espace : suivant · Relâcher le déclencheur : insérer · Échap : annuler",
+    "no_trigger": "Aucun déclencheur actif",
+    "selected": "Sélectionné"
+  }
+}

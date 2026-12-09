@@ -1,0 +1,26 @@
+{
+  "settings": {
+    "hold_ms": {
+      "label": "Duração da pressão (ms)",
+      "description": "Por quanto tempo manter uma tecla gatilho pressionada antes de abrir a janela de ativação."
+    },
+    "activation_window_ms": {
+      "label": "Janela de ativação (ms)",
+      "description": "Tempo disponível, após detectar a pressão, para pressionar a tecla ativadora antes de cancelar o gesto."
+    },
+    "activator_key": {
+      "label": "Tecla ativadora",
+      "description": "Tecla pressionada enquanto você mantém uma tecla gatilho para abrir o seletor. Padrão: space. O seletor nunca recebe o foco do teclado, então cada pressionamento chega ao app em foco e é substituído pelo acento escolhido."
+    },
+    "backspace_before_inject": {
+      "label": "Apagar antes de inserir",
+      "description": "Apaga exatamente 2 caracteres (a tecla gatilho e a tecla ativadora vazada) antes de digitar o acento selecionado. O apagamento e o acento são enviados em uma única chamada ao wtype e nunca são repetidos."
+    }
+  },
+  "panel": {
+    "title": "Acento rápido",
+    "hint": "Espaço: próximo · Soltar gatilho: inserir · Esc: cancelar",
+    "no_trigger": "Nenhum gatilho ativo",
+    "selected": "Selecionado"
+  }
+}

@@ -49,7 +49,7 @@ Rebuild/switch and log out and back in.
 4. Release the key you were holding. The chosen accent is typed immediately.
 5. `Escape` cancels.
 
-The selector is a passive overlay: it never takes keyboard focus, so the app keeps every key you press and the accent lands the instant you release the trigger. The trigger press, its auto-repeats and every `Space` press are counted and deleted in the same `wtype` call that types the accent.
+The selector is a passive overlay: it never takes keyboard focus, so the app keeps every key you press and the accent lands the instant you release the trigger. On confirm it deletes exactly 2 characters (trigger + Space) and types the accent in one `wtype` call.
 
 ### Panels
 
@@ -76,7 +76,7 @@ The `helper` service has no UI. It just starts/stops the Python helper in the ba
 | `hold_ms` | `int` | `200` | How long you need to hold the key before the menu can open (80–2000 ms). |
 | `activation_window_ms` | `int` | `650` | How long you have to press `Space` after holding the key (100–3000 ms). |
 | `activator_key` | `string` | `space` | The key that opens the menu. The selector never captures keys, so every press reaches the app and is replaced by the accent. |
-| `backspace_before_inject` | `bool` | `true` | Deletes the trigger press, its auto-repeats and every activator press before typing the accent. All deletions and the replacement run in one `wtype` call and are never retried. |
+| `backspace_before_inject` | `bool` | `true` | Deletes exactly 2 characters (the trigger and the leaked activator Space) before typing the accent, in one `wtype` call. Never retried. |
 
 ## IPC
 

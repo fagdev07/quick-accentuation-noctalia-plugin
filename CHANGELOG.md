@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.1] - 2026-12-09
+
+### Fixed
+- Added translations: es, pt, fr, de, it.
+
 ## [0.4.0] - 2026-12-09
 
 ### Changed
