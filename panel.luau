@@ -235,7 +235,7 @@ function onOpen(context)
     state.variants = parsed.variants
     state.index = parsed.index
     writePanelState("open")
-    log("panel opened for '" .. state.trigger .. "' (" .. #state.variants .. " variants)")
+    log("panel opened (" .. #state.variants .. " variants)")
     render()
 end
 
@@ -268,10 +268,11 @@ function onIpc(event, payload)
         end
         render()
     elseif event == "close" then
-        writePanelState("closed")
+        -- Let onClose write the "closed" ack only after the host actually
+        -- closed the panel; writing it here could fake an ack.
         panel.close()
     elseif event == "status" then
-        log("panel status trigger='" .. state.trigger .. "' index=" .. tostring(state.index) .. " variants=" .. tostring(#state.variants))
+        log("panel status index=" .. tostring(state.index) .. " variants=" .. tostring(#state.variants))
     else
         log("unknown ipc event: " .. tostring(event))
     end

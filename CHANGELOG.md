@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.1] - 2026-12-09
+
+### Fixed
+- Helper logs no longer contain trigger or chosen characters (event types/counts only).
+- Backspaces are sent only after the panel acked open and closed; the deletion and replacement run in one `wtype` call and are never retried.
+- The helper is a `noctalia.runStream` child, so Noctalia stops it on reload/disable/uninstall/shutdown; removed `pkill` and process matching.
+- All helper/log paths are shell-quoted, and `exec` makes python the direct stream child.
+- Shipped accent defaults are embedded in the daemon, so a missing `variants.json` cannot break a fresh install.
+- Removed the silent `ydotool`/`dotool`/clipboard fallbacks; `wtype` is the only injection backend.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

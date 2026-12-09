@@ -20,12 +20,12 @@ end
 
 local function defaultTriggers()
     return {
-        { char = "a", variants = "á,à,â,ã,ä,å,æ,ā,ă,ą" },
+        { char = "a", variants = "á,à,â,ä,ã,å,ā,ă,ą,æ" },
         { char = "e", variants = "é,è,ê,ë,ē,ĕ,ė,ę,ě" },
         { char = "i", variants = "í,ì,î,ï,ī,ĭ,į,ı" },
         { char = "o", variants = "ó,ò,ô,ö,õ,ø,ō,ŏ,ő" },
         { char = "u", variants = "ú,ù,û,ü,ū,ŭ,ů,ű,ų" },
-        { char = "n", variants = "ñ,ń,ň,ņ" },
+        { char = "n", variants = "ñ,ń,ň,ņ,ŋ" },
     }
 end
 
@@ -66,7 +66,8 @@ local function escapeAscii(s)
     local cps = utf8ToCodepoints(tostring(s or ""))
     local out = {}
     for _, cp in cps do
-        if cp >= 32 and cp < 127 and cp ~= 92 then
+        -- '=' is the CHAR=variants delimiter, so escape it as well.
+        if cp >= 32 and cp < 127 and cp ~= 92 and cp ~= 61 then
             table.insert(out, string.char(cp))
         elseif cp == 10 then
             table.insert(out, "\\n")

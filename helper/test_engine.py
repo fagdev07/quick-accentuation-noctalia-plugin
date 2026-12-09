@@ -8,9 +8,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import fcntl
 import os
 import sys
 import tempfile
+import threading
+import time
+import types
 import unittest
 from pathlib import Path
 
@@ -24,6 +28,7 @@ spec.loader.exec_module(daemon)
 KEY_A = daemon.CHAR_TO_CODE["a"]
 KEY_E = daemon.CHAR_TO_CODE["e"]
 KEY_B = daemon.CHAR_TO_CODE["b"]
+KEY_Z = daemon.CHAR_TO_CODE["z"]
 KEY_SPACE = daemon.KEY_SPACE
 KEY_ESC = daemon.KEY_ESC
 KEY_SHIFT = daemon.KEY_LEFTSHIFT
@@ -33,10 +38,13 @@ REPEAT = daemon.KEY_REPEAT
 
 
 class FakeSink:
-    def __init__(self):
+    def __init__(self, ack_open=True, ack_close=True):
         self.actions: list[tuple] = []
         self.logs: list[str] = []
         self.panel_state = ""
+        # Models the panel process writing panel-state in onOpen/onClose.
+        self.ack_open = ack_open
+        self.ack_close = ack_close
 
     def open_panel(self, trigger, variants, index):
         self.actions.append(("open", trigger, list(variants), index))
@@ -47,7 +55,17 @@ class FakeSink:
 
     def close_panel(self):
         self.actions.append(("close",))
-        self.panel_state = "closed"
+
+    def wait_panel_state(self, value, timeout_s):
+        if self.panel_state == value:
+            return True
+        if value == "open" and self.ack_open:
+            self.panel_state = "open"
+            return True
+        if value == "closed" and self.ack_close:
+            self.panel_state = "closed"
+            return True
+        return False
 
     def inject(self, text, backspaces):
         self.actions.append(("inject", text, backspaces))
@@ -318,14 +336,37 @@ class GestureTests(unittest.TestCase):
         release(engine, KEY_A, 0.50)
         self.assertNotIn("inject", sink.kinds())
 
-    def test_fast_release_before_panel_marks_open_still_injects(self):
+    def test_fast_release_waits_for_panel_ack_then_injects(self):
         engine, sink = make_engine()
         press(engine, KEY_A, 0.0)
         engine.tick(0.36)
         press(engine, KEY_SPACE, 0.40)
-        # panel still says "opening": the user released immediately
+        # panel still says "opening": the user released immediately. The
+        # engine waits for the panel's own "open" ack before injecting.
         release(engine, KEY_A, 0.41)
         self.assertEqual(sink.actions[-1], ("inject", "à", 2))
+
+    def test_unconfirmed_panel_never_injects_or_deletes(self):
+        engine, sink = make_engine()
+        sink.ack_open = False
+        press(engine, KEY_A, 0.0)
+        engine.tick(0.36)
+        press(engine, KEY_SPACE, 0.40)
+        release(engine, KEY_A, 0.41)
+        self.assertEqual(sink.kinds(), ["open", "close"])
+        self.assertNotIn("inject", sink.kinds())
+
+    def test_unconfirmed_panel_close_never_injects_or_deletes(self):
+        engine, sink = make_engine()
+        sink.ack_close = False
+        press(engine, KEY_A, 0.0)
+        engine.tick(0.36)
+        press(engine, KEY_SPACE, 0.40)
+        sink.panel_state = "open"
+        engine.tick(0.41)
+        release(engine, KEY_A, 0.50)
+        self.assertEqual(sink.kinds(), ["open", "close"])
+        self.assertNotIn("inject", sink.kinds())
 
     def test_trigger_repeats_do_not_expand_backspace(self):
         engine, sink = make_engine()
@@ -399,6 +440,65 @@ class GestureTests(unittest.TestCase):
         engine.tick(0.41)
         release(engine, KEY_A, 0.50)
         self.assertEqual(sink.actions[-1], ("inject", "a", 2))
+
+
+class LoggingPrivacyTests(unittest.TestCase):
+    def test_gesture_logs_never_include_key_content(self):
+        # 'z' does not appear in any engine log word, so a raw containment
+        # check is meaningful (unlike 'a', which appears in "ARMED", "panel"...).
+        engine, sink = make_engine(triggers=("z",), variants={"z": ["ž", "ź"]})
+        press(engine, KEY_Z, 0.0)
+        engine.tick(0.36)
+        press(engine, KEY_SPACE, 0.40)
+        sink.panel_state = "open"
+        engine.tick(0.41)
+        press(engine, KEY_SPACE, 0.50)  # cycles to ź
+        release(engine, KEY_Z, 0.60)
+
+        joined = "\n".join(sink.logs)
+        self.assertNotIn("z", joined.lower())
+        self.assertNotIn("ž", joined)
+        self.assertNotIn("ź", joined)
+        self.assertNotIn("trigger=", joined)
+        self.assertNotIn("chosen=", joined)
+
+
+class InjectionTests(unittest.TestCase):
+    def _sink(self):
+        sink = daemon.NoctaliaSink.__new__(daemon.NoctaliaSink)
+        sink.focus_delay_ms = 0
+        sink.wtype = "/usr/bin/wtype"
+        sink.calls = []
+
+        def fake_run(args, timeout=2.0):
+            sink.calls.append(list(args))
+            return types.SimpleNamespace(returncode=0, stderr="")
+
+        sink._run = fake_run
+        return sink
+
+    def test_inject_uses_one_wtype_call_with_both_backspaces(self):
+        sink = self._sink()
+        sink.inject("á", 2)
+        self.assertEqual(
+            sink.calls,
+            [["/usr/bin/wtype", "-k", "BackSpace", "-k", "BackSpace", "--", "á"]],
+        )
+
+    def test_missing_wtype_never_deletes_or_types(self):
+        sink = self._sink()
+        sink.wtype = None
+        sink.inject("á", 2)
+        self.assertEqual(sink.calls, [])
+
+    def test_failed_wtype_is_never_retried(self):
+        sink = self._sink()
+        sink._run = lambda args, timeout=2.0: (
+            sink.calls.append(list(args)),
+            types.SimpleNamespace(returncode=1, stderr="boom"),
+        )[1]
+        sink.inject("á", 2)
+        self.assertEqual(len(sink.calls), 1)
 
 
 class SettingsTests(unittest.TestCase):
@@ -502,6 +602,30 @@ class SettingsTests(unittest.TestCase):
             self.assertTrue(daemon.acquire_single_instance_lock(lock_path))
             daemon.release_single_instance_lock()
 
+    def test_single_instance_lock_waits_out_reload_overlap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = Path(tmp) / "helper.lock"
+            fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o644)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            released = threading.Event()
+
+            def release_old_helper():
+                time.sleep(0.1)
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
+                released.set()
+
+            thread = threading.Thread(target=release_old_helper)
+            thread.start()
+            try:
+                self.assertTrue(
+                    daemon.acquire_single_instance_lock(lock_path, timeout_s=1.0)
+                )
+                self.assertTrue(released.is_set())
+            finally:
+                daemon.release_single_instance_lock()
+                thread.join()
+
     def test_parse_triggers_accepts_string_and_list(self):
         self.assertEqual(daemon.parse_triggers("a, e ,i"), ("a", "e", "i"))
         self.assertEqual(daemon.parse_triggers(["A", "o"]), ("a", "o"))
@@ -513,6 +637,21 @@ class SettingsTests(unittest.TestCase):
         self.assertIn("a", variants)
         self.assertIn("n", variants)
         self.assertGreaterEqual(len(variants["a"]), 8)
+
+    def test_variants_fall_back_to_shipped_defaults_when_file_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            variants = daemon.load_variants(Path(tmp) / "missing.json")
+        self.assertIn("a", variants)
+        self.assertIn("n", variants)
+        self.assertGreaterEqual(len(variants["a"]), 8)
+
+    def test_shipped_variants_file_exists_and_matches_embedded_defaults(self):
+        self.assertTrue(
+            daemon.VARIANTS_PATH.is_file(),
+            "variants.json must ship with the plugin",
+        )
+        file_data = json.loads(daemon.VARIANTS_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(file_data, daemon.DEFAULT_VARIANTS)
 
     def test_capability_bit_reads_sysfs_words(self):
         # Low word is the last one; bit 30 lives there.

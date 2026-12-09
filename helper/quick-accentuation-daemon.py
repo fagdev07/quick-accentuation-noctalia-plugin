@@ -15,6 +15,10 @@ Safety model
 - Every event batch is processed inside try/except; on any failure the panel
   is closed, state is reset, and the daemon keeps running.
 - SIGINT/SIGTERM close the panel before exiting.
+- Backspaces are only sent after the panel process confirmed it opened and
+  then confirmed it closed. If either acknowledgement is missing, nothing is
+  deleted and nothing is typed.
+- Only wtype is used. There is no ydotool/dotool/clipboard fallback.
 
 Gesture rules (strict)
 ----------------------
@@ -31,7 +35,8 @@ The first Space is seen by the focused application before the panel can open
 (the daemon cannot grab the keyboard). Therefore the injector deletes that
 leaked Space plus the original trigger character, then types the accent.
 Only those two characters are deleted so the replacement never eats into the
-word before the trigger.
+word before the trigger. The deletion runs in the same wtype invocation as
+the replacement and is never retried.
 """
 
 from __future__ import annotations
@@ -90,6 +95,33 @@ EVENT_FMT = "llHHi"
 EVENT_SIZE = struct.calcsize(EVENT_FMT)
 
 DEFAULT_TRIGGERS = ("a", "e", "i", "o", "u", "n")
+
+# Shipped fallback accents. variants.json is the same data as an editable file;
+# keep both in sync. The daemon must offer accents on a fresh install even if
+# the JSON file is missing from the plugin package.
+DEFAULT_VARIANTS: dict[str, list[str]] = {
+    "a": ["á", "à", "â", "ä", "ã", "å", "ā", "ă", "ą", "æ"],
+    "e": ["é", "è", "ê", "ë", "ē", "ĕ", "ė", "ę", "ě"],
+    "i": ["í", "ì", "î", "ï", "ī", "ĭ", "į", "ı"],
+    "o": ["ó", "ò", "ô", "ö", "õ", "ø", "ō", "ŏ", "ő"],
+    "u": ["ú", "ù", "û", "ü", "ū", "ŭ", "ů", "ű", "ų"],
+    "n": ["ñ", "ń", "ň", "ņ", "ŋ"],
+    "c": ["ç", "ć", "č", "ĉ", "ċ"],
+    "s": ["ś", "š", "ş", "ŝ", "ș", "ß"],
+    "y": ["ý", "ÿ", "ŷ", "ȳ"],
+    "z": ["ž", "ź", "ż"],
+    "-": ["–", "—", "−", "•"],
+    "=": ["≠", "≈", "≤", "≥", "±"],
+    "[": ["«", "‹", "“", "‘"],
+    "]": ["»", "›", "”", "’"],
+    ";": ["·", "…", "°"],
+    "'": ["’", "‘", "”", "“", "´", "`"],
+    "`": ["`", "´", "˜", "ˆ"],
+    "\\": ["|", "¦", "÷"],
+    ",": ["‚", "„", "≤"],
+    ".": ["…", "·", "•"],
+    "/": ["÷", "¿", "¡"],
+}
 
 
 def log(msg: str) -> None:
@@ -189,22 +221,28 @@ def parse_triggers(value) -> tuple[str, ...] | None:
 
 
 def load_variants(path: Path | None = None) -> dict[str, list[str]]:
+    variants = {key: list(values) for key, values in DEFAULT_VARIANTS.items()}
     target = path or VARIANTS_PATH
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        # Fresh install / packaged copy without variants.json: defaults above.
+        return variants
     except Exception as exc:
-        log(f"variants load error ({target}): {exc}")
-        return {}
+        log(f"variants load error ({target}): {exc}; using shipped defaults")
+        return variants
 
-    variants: dict[str, list[str]] = {}
+    file_variants: dict[str, list[str]] = {}
     if isinstance(data, dict):
         for key, values in data.items():
             if isinstance(values, list):
                 cleaned = [str(value) for value in values if str(value) != ""]
                 if cleaned:
-                    variants[str(key).lower()] = cleaned
-    if not variants:
-        log("variants file is empty or invalid; accents will fall back to the base letter")
+                    file_variants[str(key).lower()] = cleaned
+    if not file_variants:
+        log("variants file is empty or invalid; using shipped defaults")
+        return variants
+    variants.update(file_variants)
     return variants
 
 
@@ -447,6 +485,7 @@ class Sink(Protocol):
     def close_panel(self) -> None: ...
     def inject(self, text: str, backspaces: int) -> None: ...
     def read_panel_state(self) -> str: ...
+    def wait_panel_state(self, value: str, timeout_s: float) -> bool: ...
     def write_panel_state(self, value: str) -> None: ...
     def log(self, msg: str) -> None: ...
 
@@ -459,11 +498,10 @@ class NoctaliaSink:
         self.state_path = state_path or panel_state_path()
         self.noctalia = shutil.which("noctalia")
         self.wtype = shutil.which("wtype")
-        self.ydotool = shutil.which("ydotool")
-        self.dotool = shutil.which("dotool")
-        self.wl_copy = shutil.which("wl-copy")
         if not self.noctalia:
             log("warning: 'noctalia' not found in PATH; panel IPC will be skipped")
+        if not self.wtype:
+            log("warning: 'wtype' not found in PATH; accents cannot be typed")
 
     def log(self, msg: str) -> None:
         log(msg)
@@ -478,17 +516,15 @@ class NoctaliaSink:
                 timeout=timeout,
             )
             if result.returncode != 0:
-                self.log(
-                    f"command failed rc={result.returncode}: {' '.join(args)} "
-                    f"stderr={result.stderr.strip()!r}"
-                )
+                # Never log argv: it may contain the trigger or chosen accent.
+                self.log(f"command failed rc={result.returncode}: {Path(args[0]).name}")
             return result
         except FileNotFoundError:
-            self.log(f"command not found: {args[0]}")
+            self.log(f"command not found: {Path(args[0]).name}")
         except subprocess.TimeoutExpired:
-            self.log(f"command timed out: {' '.join(args)}")
+            self.log(f"command timed out: {Path(args[0]).name}")
         except Exception as exc:
-            self.log(f"command error ({args[0]}): {exc}")
+            self.log(f"command error ({Path(args[0]).name}): {exc}")
         return None
 
     # --- panel-state file ---
@@ -528,70 +564,48 @@ class NoctaliaSink:
         self._msg("plugin", PANEL_ID, "all", "cycle", str(index))
 
     def close_panel(self) -> None:
+        # The panel writes "closed" itself in onClose; the helper must not fake
+        # that ack, otherwise an injection could target the still-open panel.
         self._msg("panel-close", PANEL_ID)
-        self.write_panel_state("closed")
+
+    def wait_panel_state(self, value: str, timeout_s: float) -> bool:
+        """Wait for the panel process to confirm a state transition."""
+        deadline = time.monotonic() + max(0.0, timeout_s)
+        while True:
+            if self.read_panel_state() == value:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.01)
 
     # --- Injection ---
 
     def inject(self, text: str, backspaces: int) -> None:
-        # The panel must be gone and focus must be back on the application.
+        # The engine already waited for the panel's "closed" ack, so focus has
+        # returned to the application; this pause lets the compositor settle.
+        if not self.wtype:
+            self.log("ERROR: wtype not found; nothing was typed")
+            return
         if self.focus_delay_ms > 0:
             time.sleep(self.focus_delay_ms / 1000.0)
-        # Safety: never type into our own panel if the close raced with focus.
-        self.close_panel()
-        time.sleep(0.03)
 
-        backspaces = max(0, int(backspaces))
-        if self.wtype and self._inject_wtype(text, backspaces):
-            return
-        if self.ydotool and self._inject_ydotool(text, backspaces):
-            return
-        if self.dotool and self._inject_dotool(text, backspaces):
-            return
-        if self.wl_copy:
-            self._run([self.wl_copy, "--", text])
-            self.log("no key injector available; accent copied to clipboard instead")
-            return
-        self.log("ERROR: no key injector (wtype/ydotool/dotool/wl-copy) available")
-
-    def _inject_wtype(self, text: str, backspaces: int) -> bool:
-        for _ in range(backspaces):
-            result = self._run([self.wtype, "-P", "backspace", "-p", "backspace"])
-            if result is None or result.returncode != 0:
-                return False
-        result = self._run([self.wtype, text])
-        return result is not None and result.returncode == 0
-
-    def _inject_ydotool(self, text: str, backspaces: int) -> bool:
-        if backspaces:
-            keys = ["14:1", "14:0"] * backspaces
-            result = self._run([self.ydotool, "key", *keys])
-            if result is None or result.returncode != 0:
-                return False
-        result = self._run([self.ydotool, "type", "--", text])
-        return result is not None and result.returncode == 0
-
-    def _inject_dotool(self, text: str, backspaces: int) -> bool:
-        commands = "key backspace\n" * backspaces + f"type {text}\n"
-        try:
-            result = subprocess.run(
-                [self.dotool],
-                input=commands,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=3.0,
-            )
-            if result.returncode != 0:
-                self.log(f"dotool failed rc={result.returncode} stderr={result.stderr.strip()!r}")
-                return False
-            return True
-        except Exception as exc:
-            self.log(f"dotool error: {exc}")
-            return False
+        # One process, one attempt: if it fails after deleting, there is no
+        # retry that could delete a second time behind the user's back.
+        args = [self.wtype]
+        for _ in range(max(0, int(backspaces))):
+            args.extend(["-k", "BackSpace"])
+        args.extend(["--", text])
+        result = self._run(args)
+        if result is None or result.returncode != 0:
+            self.log("ERROR: wtype failed; accent not typed (no retry)")
 
 
 # --- Gesture engine ---------------------------------------------------------
+
+# The panel writes its own state file. Waiting for those acknowledgements is
+# what proves the target window is real before any destructive Backspace.
+PANEL_OPEN_ACK_TIMEOUT_S = 0.35
+PANEL_CLOSE_ACK_TIMEOUT_S = 0.50
 
 
 class Engine:
@@ -646,8 +660,7 @@ class Engine:
                 self.state = self.ARMED
                 self.armed_at = now
                 self.sink.log(
-                    f"HOLD OK trigger={self.trigger_char!r} -> ARMED "
-                    f"(window={self.settings.window_ms}ms)"
+                    f"HOLD OK -> ARMED (window={self.settings.window_ms}ms)"
                 )
         elif self.state == self.ARMED:
             if now - self.armed_at > self.settings.window_ms / 1000.0:
@@ -721,7 +734,7 @@ class Engine:
         self.index = 0
         self.pre_open_repeats = 0
         self.panel_seen_open = False
-        self.sink.log(f"TRIGGER {char!r} down")
+        self.sink.log("trigger down")
 
     def _on_activator(self, now: float) -> None:
         if self.state == self.ARMED:
@@ -736,9 +749,7 @@ class Engine:
             if len(variants) > 1:
                 self.index = (self.index + 1) % len(variants)
                 self.sink.cycle_panel(self.index + 1)
-                self.sink.log(
-                    f"CYCLE -> {self.index + 1}/{len(variants)} ({variants[self.index]!r})"
-                )
+                self.sink.log(f"CYCLE -> {self.index + 1}/{len(variants)}")
         elif self.state == self.HOLDING:
             self.state = self.LATCH
             self.sink.log("space before hold threshold -> gesture cancelled")
@@ -753,8 +764,7 @@ class Engine:
         self.sink.write_panel_state("opening")
         self.sink.open_panel(self.trigger_char, variants, 1)
         self.sink.log(
-            f"OPEN trigger={self.trigger_char!r} variants={len(variants)} "
-            f"repeats={self.pre_open_repeats}"
+            f"OPEN variants={len(variants)} repeats={self.pre_open_repeats}"
         )
 
     def _on_trigger_up(self) -> None:
@@ -769,8 +779,20 @@ class Engine:
         variants = self._variants_for(self.trigger_char)
         chosen = variants[self.index] if variants else self.trigger_char
 
-        external_cancel = self.panel_seen_open and self.sink.read_panel_state() != "open"
-        if external_cancel:
+        # A fast release can happen before tick() observes the panel state.
+        # Wait for the panel process itself to acknowledge that it opened; if
+        # it never does, the target window was never verified, so never delete.
+        if not self.panel_seen_open:
+            self.panel_seen_open = self.sink.wait_panel_state(
+                "open", PANEL_OPEN_ACK_TIMEOUT_S
+            )
+        if not self.panel_seen_open:
+            self.sink.log("panel never confirmed open -> no injection")
+            self.sink.close_panel()
+            self._reset()
+            return
+
+        if self.sink.read_panel_state() != "open":
             self.sink.log("panel closed externally (Escape/outside click) -> no injection")
             self.sink.close_panel()
             self._reset()
@@ -779,10 +801,14 @@ class Engine:
         backspaces = 2 if self.settings.backspace else 0
 
         self.sink.log(
-            f"CONFIRM trigger={self.trigger_char!r} chosen={chosen!r} "
-            f"repeats={self.pre_open_repeats} backspaces={backspaces}"
+            f"CONFIRM repeats={self.pre_open_repeats} backspaces={backspaces}"
         )
         self.sink.close_panel()
+        if not self.sink.wait_panel_state("closed", PANEL_CLOSE_ACK_TIMEOUT_S):
+            self.sink.log("panel close not confirmed -> no injection")
+            self._reset()
+            return
+
         self._reset()
         self.sink.inject(chosen, backspaces)
 
@@ -815,7 +841,7 @@ def run_daemon() -> int:
     engine = Engine(settings, sink)
 
     log(
-        f"starting daemon (triggers={','.join(settings.triggers)}, "
+        f"starting daemon (triggers={len(settings.triggers)}, "
         f"activator={settings.activator_key!r}, "
         f"hold={settings.hold_ms}ms, window={settings.window_ms}ms, "
         f"focus_delay={settings.focus_delay_ms}ms)"
@@ -871,7 +897,7 @@ def run_daemon() -> int:
                             f"settings reloaded (hold={new_settings.hold_ms}ms, "
                             f"window={new_settings.window_ms}ms, "
                             f"activator={new_settings.activator_key!r}, "
-                            f"triggers={','.join(new_settings.triggers)})"
+                            f"triggers={len(new_settings.triggers)})"
                         )
                     except Exception:
                         log("settings reload failed; keeping previous settings")
@@ -909,13 +935,18 @@ def lock_file_path() -> Path:
     return noctalia_state_home() / "plugins/data" / PLUGIN_ID / "helper.lock"
 
 
-def acquire_single_instance_lock(path: Path | None = None) -> bool:
+def acquire_single_instance_lock(path: Path | None = None, timeout_s: float = 0.0) -> bool:
     """Take an exclusive, non-blocking flock on the helper lock file.
 
     Returns True when this process owns the lock (or when the lock file cannot
     be opened, in which case starting is still better than not running). The
     file descriptor stays open for the process lifetime, so the lock is released
     on any exit, including SIGKILL.
+
+    timeout_s lets a reloaded service wait out the runtime-teardown overlap:
+    Noctalia starts the new stream before the old stream's SIGTERM finishes.
+    Without that grace period the new helper would lose the lock race and exit,
+    leaving the plugin with no daemon until the next manual reload.
     """
     global _LOCK_FD
     target = path or lock_file_path()
@@ -925,11 +956,17 @@ def acquire_single_instance_lock(path: Path | None = None) -> bool:
     except OSError as exc:
         log(f"lock open error ({target}): {exc}; starting without a lock")
         return True
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(fd)
-        return False
+
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                os.close(fd)
+                return False
+            time.sleep(0.05)
     _LOCK_FD = fd
     return True
 
@@ -947,7 +984,7 @@ def release_single_instance_lock() -> None:
 
 
 def main() -> int:
-    if not acquire_single_instance_lock():
+    if not acquire_single_instance_lock(timeout_s=3.0):
         log("another helper instance is already running; exiting")
         return 0
     try:

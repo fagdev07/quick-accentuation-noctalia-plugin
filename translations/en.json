@@ -18,7 +18,7 @@
     },
     "backspace_before_inject": {
       "label": "Backspace before inject",
-      "description": "Delete the leaked activator and the original trigger character before typing the selected accent."
+      "description": "Delete the leaked activator and the original trigger character before typing the selected accent. Only runs after the selector confirmed it opened and closed."
     }
   },
   "panel": {

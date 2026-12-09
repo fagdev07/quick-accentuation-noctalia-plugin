@@ -4,10 +4,11 @@
 # - panel.luau: centered floating panel. It is a real Noctalia panel, so
 #   Escape and outside-click always dismiss it (host-managed safety nets).
 # - config.luau: dynamic trigger/variant editor, stored in triggers.conf.
-# - service.luau: starts/stops the Python helper with the plugin lifecycle.
+# - service.luau: starts the Python helper as a runtime-owned runStream, so
+#   Noctalia stops it on reload/disable/uninstall/shutdown.
 # - helper/: Python daemon that reads /dev/input/event* without grabbing it,
 #   detects the hold + Space gesture, drives the panel over IPC, and injects
-#   the selected accent with wtype.
+#   the selected accent with wtype (the only injection backend).
 #
 # Why a panel and not a layer: layers have no onKey handler. An exclusive
 # layer could therefore take the keyboard with no way to close it. Panels
@@ -15,7 +16,7 @@
 
 id = "fagdev07/quick-accentuation"
 name = "Quick Accentuation"
-version = "0.3.0"
+version = "0.3.1"
 plugin_api = 56
 author = "fagdev07"
 license = "MIT"
@@ -98,8 +99,8 @@ keyboard_focus = "on_demand"
 dismiss_on_outside_click = true
 layer = "overlay"
 
-# Headless service: starts the Python helper when the plugin loads and stops
-# it on disable / uninstall / shutdown. No UI of its own.
+# Headless service: starts the Python helper as a runtime-owned stream.
+# Noctalia stops it on reload / disable / uninstall / shutdown; no UI.
 [[service]]
 id = "helper"
 entry = "service.luau"

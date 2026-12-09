@@ -13,7 +13,7 @@ It works like PowerToys Quick Accent, but for Noctalia on Wayland.
 
 ## Requirements
 
-- `wtype` (declared in the manifest) — types the accent into your app.
+- `wtype` (declared in the manifest) — the only injection backend. The helper never uses `ydotool`, `dotool` or the clipboard.
 - `python3` 3.11+ (declared in the manifest) — runs the small helper that listens for the key gesture.
 - Your user needs read access to `/dev/input/event*` (the `input` group). The helper only reads keys, it never grabs the keyboard.
 - Wayland session.
@@ -77,7 +77,7 @@ The `helper` service has no UI. It just starts/stops the Python helper in the ba
 | `activation_window_ms` | `int` | `650` | How long you have to press `Space` after holding the key (100–3000 ms). |
 | `activator_key` | `string` | `space` | The key that opens the menu. `Space` is the one the menu captures; other keys work as activator but may leak into the app while the menu is open. |
 | `focus_delay_ms` | `int` | `150` | Small pause before typing the accent, so focus goes back to your window first (0–2000 ms). |
-| `backspace_before_inject` | `bool` | `true` | Erases the leaked Space and the original key before typing the accent (exactly 2 backspaces, never more). |
+| `backspace_before_inject` | `bool` | `true` | Erases the leaked Space and the original key before typing the accent. Only runs after the selector confirmed it opened and closed; exactly 2 backspaces in the same `wtype` call, never retried. |
 
 ## IPC
 
@@ -86,15 +86,15 @@ noctalia msg plugin fagdev07/quick-accentuation:selector all cycle      # next a
 noctalia msg plugin fagdev07/quick-accentuation:selector all cycle 3    # jump to accent 3
 noctalia msg plugin fagdev07/quick-accentuation:selector all prev       # previous accent
 noctalia msg plugin fagdev07/quick-accentuation:selector all close      # close without inserting
-noctalia msg plugin fagdev07/quick-accentuation:selector all status     # log trigger/index/count
+noctalia msg plugin fagdev07/quick-accentuation:selector all status     # log index/count
 ```
 
 ## Notes
 
 - No network access.
-- Files written (all inside the plugin's own data folder, `~/.local/state/noctalia/plugins/data/fagdev07/quick-accentuation/`): `triggers.conf` (your triggers/accents), `panel-state` (small open/closed flag), `helper.log` (helper output, capped at 256 KiB), `helper.lock` (single-instance lock).
-- Processes it runs: `python3 helper/quick-accentuation-daemon.py` (the gesture helper), `wtype` (to type the accent), `pkill` (to stop the helper when the plugin is disabled or Noctalia shuts down).
-- The helper reads `/dev/input/event*` without grabbing the device, so normal typing is never blocked and no key content is stored.
+- Files written (all inside the plugin's own data folder, `~/.local/state/noctalia/plugins/data/fagdev07/quick-accentuation/`): `triggers.conf` (your triggers/accents), `panel-state` (small open/closed flag), `helper.log` (helper event types, counts and errors; never key content), `helper.lock` (single-instance lock).
+- Processes it runs: `python3 helper/quick-accentuation-daemon.py` (the gesture helper) and `wtype` (to delete the two leaked characters and type the accent in one call). The helper runs as a Noctalia-owned stream, so Noctalia terminates it on reload, disable, uninstall or shutdown.
+- The helper reads `/dev/input/event*` without grabbing the device, so normal typing is never blocked. Trigger presses and chosen characters are never written to logs or disk.
 - The menu is a normal Noctalia panel, so `Escape` and outside click always close it. A helper crash can't leave an unclosable surface behind.
 - After updating the plugin, reload/restart Noctalia so the helper restarts with the new code.
 
