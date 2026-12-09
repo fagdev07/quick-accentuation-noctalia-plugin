@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0] - 2026-12-09
+
+### Changed
+- The selector panel is now a passive overlay (`keyboard_focus = "none"`): it never takes keyboard focus, so releasing the trigger injects the accent immediately with no focus delay.
+- The helper injects first and closes the panel afterwards, with no acknowledgement waits.
+- Every trigger press, trigger auto-repeat and activator press reaches the app, so the helper counts them exactly and deletes exactly that many characters in the same `wtype` call as the replacement.
+- Config panel handlers are closures; removed the fixed slot cap and the 72 generated global handlers.
+- Removed the `focus_delay_ms` setting.
+
+### Notes
+- `Escape` cancels the gesture through the helper; the app also receives it because the panel never captures keys.
+
 ## [0.3.1] - 2026-12-09
 
 ### Fixed

@@ -1,8 +1,9 @@
 # Quick Accentuation - PowerToys-style accent selector for Noctalia
 #
-# Architecture (v0.3.0):
-# - panel.luau: centered floating panel. It is a real Noctalia panel, so
-#   Escape and outside-click always dismiss it (host-managed safety nets).
+# Architecture (v0.4.0):
+# - panel.luau: centered floating panel with keyboard_focus = "none": a
+#   passive overlay that never takes the keyboard. The helper injects the
+#   accent immediately on release and then closes the panel over IPC.
 # - config.luau: dynamic trigger/variant editor, stored in triggers.conf.
 # - service.luau: starts the Python helper as a runtime-owned runStream, so
 #   Noctalia stops it on reload/disable/uninstall/shutdown.
@@ -10,22 +11,25 @@
 #   detects the hold + Space gesture, drives the panel over IPC, and injects
 #   the selected accent with wtype (the only injection backend).
 #
-# Why a panel and not a layer: layers have no onKey handler. An exclusive
-# layer could therefore take the keyboard with no way to close it. Panels
-# support capture_keys + onKey and keep the host's Escape dismissal.
+# Why a panel and not a layer: layers have no IPC surface. A passive panel
+# never captures keys, so it cannot trap the keyboard even if the helper dies.
 
 id = "fagdev07/quick-accentuation"
 name = "Quick Accentuation"
-version = "0.3.1"
+version = "0.4.0"
 plugin_api = 56
 author = "fagdev07"
 license = "MIT"
 dependencies = ["wtype", "python3"]
 tags = ["utility", "panel", "language"]
 icon = "language"
-description = "Hold a key, press Space, pick an accent from a centered menu. PowerToys Quick Accent for Noctalia."
+description = "Hold a key, press Space, pick an accent, release to insert it instantly. PowerToys Quick Accent for Noctalia."
 
 # --- Plugin settings (configurable in Noctalia; the helper reads them too) ---
+#
+# These settings are consumed by the Python helper, which polls settings.toml.
+# `noctalia plugins lint` only scans the Luau entries, so it reports them as
+# declared-but-never-read; that warning is expected.
 
 [[setting]]
 key = "hold_ms"
@@ -53,15 +57,6 @@ description_key = "settings.activator_key.description"
 default = "space"
 
 [[setting]]
-key = "focus_delay_ms"
-type = "int"
-label_key = "settings.focus_delay_ms.label"
-description_key = "settings.focus_delay_ms.description"
-default = 150
-min = 0
-max = 2000
-
-[[setting]]
 key = "backspace_before_inject"
 type = "bool"
 label_key = "settings.backspace_before_inject.label"
@@ -70,9 +65,10 @@ default = true
 
 # --- Entries ---
 
-# Centered selector. keyboard_focus = "exclusive" grabs the keyboard while
-# open (so Space never reaches the app); capture_keys lists the only chord we
-# consume. Escape stays with the host and always closes the panel.
+# Centered selector. Passive overlay: keyboard_focus = "none" never takes the
+# keyboard, so the app keeps focus and the accent lands the instant the
+# trigger is released. Noctalia requires dismiss_on_outside_click = false in
+# this mode; the helper closes the panel over IPC after injecting.
 [[panel]]
 id = "selector"
 entry = "panel.luau"
@@ -81,9 +77,8 @@ height = "content"
 max_height = 280
 placement = "floating"
 position = "center"
-keyboard_focus = "exclusive"
-capture_keys = ["space"]
-dismiss_on_outside_click = true
+keyboard_focus = "none"
+dismiss_on_outside_click = false
 layer = "overlay"
 
 # Trigger & accent configuration panel.

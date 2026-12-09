@@ -1,15 +1,16 @@
 --!nonstrict
 -- Quick Accentuation selector panel
 --
--- This is a [[panel]] entry, NOT a [[layer]]. Panels are the only surface
--- type with capture_keys + onKey, and the host always dismisses them with
--- Escape or an outside click. That makes a keyboard trap impossible even if
--- the helper daemon dies.
+-- A passive overlay: keyboard_focus = "none". The panel never takes the
+-- keyboard, so the focused application keeps receiving keys for the whole
+-- gesture and the helper can inject the chosen accent the instant the
+-- trigger is released. A crashed helper can never trap the keyboard because
+-- the panel never owned it.
 --
 -- The helper owns the gesture state machine. It sends the trigger character
 -- and the variant list in the panel-open context as a delimited string
 -- ("char|index|v1,v2,..."), then sends the authoritative 1-based index on
--- every cycle. The panel only renders.
+-- every cycle, and closes the panel over IPC after injecting.
 
 local state = {
     trigger = "",
@@ -17,57 +18,12 @@ local state = {
     index = 1,
 }
 
--- These settings are consumed by the helper daemon, which reads Noctalia's
--- settings.toml. Reading them here keeps the manifest, the settings UI and
--- the linter in sync, and lets the panel react to live changes.
-local config = {
-    hold_ms = 200,
-    activation_window_ms = 650,
-    activator_key = "space",
-    focus_delay_ms = 150,
-    backspace_before_inject = true,
-}
-
-local function refreshConfig()
-    config.hold_ms = noctalia.getConfig("hold_ms") or config.hold_ms
-    config.activation_window_ms = noctalia.getConfig("activation_window_ms") or config.activation_window_ms
-    config.activator_key = noctalia.getConfig("activator_key") or config.activator_key
-    config.focus_delay_ms = noctalia.getConfig("focus_delay_ms") or config.focus_delay_ms
-    local bs = noctalia.getConfig("backspace_before_inject")
-    if bs ~= nil then config.backspace_before_inject = bs end
-end
-
-refreshConfig()
-
 local function tr(key)
     return noctalia.tr(key)
 end
 
 local function log(msg)
     noctalia.log("[quick-accentuation] " .. msg)
-end
-
--- --- Panel state file -------------------------------------------------------
--- The helper reads this file to detect an external dismissal (outside click
--- or Escape) and to avoid injecting an accent after the panel was closed.
-
-local function panelStatePath()
-    local dir = noctalia.pluginDataDir()
-    if dir == nil or dir == "" then
-        return nil
-    end
-    return dir .. "/panel-state"
-end
-
-local function writePanelState(value)
-    local path = panelStatePath()
-    if path == nil then
-        return
-    end
-    local ok, err = noctalia.writeFile(path, value)
-    if ok ~= true then
-        log("panel-state write failed: " .. tostring(err))
-    end
 end
 
 -- --- Variants ---------------------------------------------------------------
@@ -130,7 +86,7 @@ local function render()
             ui.label({
                 text = char,
                 fontSize = 22,
-                fontWeight = selected and "bold" or "regular",
+                fontWeight = selected and "bold" or "normal",
                 color = selected and "on_primary" or "on_surface",
             }),
         }))
@@ -226,7 +182,6 @@ function onOpen(context)
         state.trigger = ""
         state.variants = {}
         state.index = 1
-        writePanelState("open")
         render()
         return
     end
@@ -234,13 +189,11 @@ function onOpen(context)
     state.trigger = parsed.trigger
     state.variants = parsed.variants
     state.index = parsed.index
-    writePanelState("open")
     log("panel opened (" .. #state.variants .. " variants)")
     render()
 end
 
 function onClose()
-    writePanelState("closed")
     state.trigger = ""
     state.variants = {}
     state.index = 1
@@ -268,8 +221,6 @@ function onIpc(event, payload)
         end
         render()
     elseif event == "close" then
-        -- Let onClose write the "closed" ack only after the host actually
-        -- closed the panel; writing it here could fake an ack.
         panel.close()
     elseif event == "status" then
         log("panel status index=" .. tostring(state.index) .. " variants=" .. tostring(#state.variants))
@@ -277,23 +228,3 @@ function onIpc(event, payload)
         log("unknown ipc event: " .. tostring(event))
     end
 end
-
--- Space is the only captured chord. Consuming it here is intentional: the
--- helper reads the raw device and owns cycling, so this handler must never
--- forward, duplicate or error. If the helper is not running, Space simply
--- does nothing while the panel is open, and Escape/outside-click still close.
-function onKey(chord, pressed, repeated)
-    if chord == "space" then
-        return
-    end
-end
-
-function onConfigChanged()
-    refreshConfig()
-    if state.trigger ~= "" then
-        render()
-    end
-end
-
--- A fresh plugin load must never leave a stale "open" marker behind.
-writePanelState("closed")

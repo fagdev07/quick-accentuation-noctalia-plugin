@@ -9,15 +9,16 @@ panel over IPC, and injects the chosen accent with wtype.
 Safety model
 ------------
 - The device is never grabbed: normal typing is never blocked.
-- The UI is a Noctalia [[panel]], not a layer. Panels always close with
-  Escape or an outside click, so a crashed helper can never trap the
-  keyboard.
+- The selector panel uses keyboard_focus = "none": it is a passive overlay
+  and never takes keyboard focus. The application keeps focus for the whole
+  gesture, so releasing the trigger can inject immediately.
 - Every event batch is processed inside try/except; on any failure the panel
   is closed, state is reset, and the daemon keeps running.
 - SIGINT/SIGTERM close the panel before exiting.
-- Backspaces are only sent after the panel process confirmed it opened and
-  then confirmed it closed. If either acknowledgement is missing, nothing is
-  deleted and nothing is typed.
+- The helper counts every character the gesture inserted into the focused
+  application (the trigger press, its auto-repeats, and every activator
+  press/repeat) and deletes exactly that many in the same wtype call as the
+  replacement. It never deletes a fixed number guessed in advance.
 - Only wtype is used. There is no ydotool/dotool/clipboard fallback.
 
 Gesture rules (strict)
@@ -27,18 +28,16 @@ Gesture rules (strict)
 - First Space inside the window -> OPEN. The panel appears.
 - Space outside the window -> ignored, and the gesture is latched until the
   trigger is released. It cannot be re-armed by pressing Space again.
-- Space while OPEN -> cycle (one step per press; key repeats are ignored).
-- Trigger release while OPEN -> close panel, wait for focus, inject.
+- Space while OPEN -> cycle (one step per press; key repeats are ignored for
+  cycling, but still counted as characters the app received).
+- Trigger release while OPEN -> inject immediately, then close the panel.
 - Escape -> close panel and latch until the trigger is released.
 
-The first Space is seen by the focused application before the panel can open
-(the daemon cannot grab the keyboard). Therefore the injector deletes that
-leaked Space plus the original trigger character, then types the accent.
-Only those two characters are deleted so the replacement never eats into the
-word before the trigger. The deletion runs in the same wtype invocation as
-the replacement and is never retried. Keyboard auto-repeat is deliberately
-not counted: a repeat seen on the event device is not proof that the focused
-application received it, and deleting by that count could eat into the word.
+Because the panel never takes keyboard focus, every trigger and activator
+press reaches the focused application. The injector deletes exactly those
+characters and then types the accent, all in one wtype invocation. The panel
+is closed after the injection, so the accent is placed the instant the
+trigger is released and the keyboard is never taken away from the app.
 """
 
 from __future__ import annotations
@@ -178,10 +177,6 @@ def noctalia_settings_path() -> Path:
     return noctalia_state_home() / "settings.toml"
 
 
-def panel_state_path() -> Path:
-    return noctalia_state_home() / "plugins/data" / PLUGIN_ID / "panel-state"
-
-
 def triggers_conf_path() -> Path:
     return noctalia_state_home() / "plugins/data" / PLUGIN_ID / "triggers.conf"
 
@@ -204,7 +199,6 @@ class Settings:
     triggers: tuple[str, ...] = DEFAULT_TRIGGERS
     variants: dict[str, list[str]] = field(default_factory=dict)
     backspace: bool = True
-    focus_delay_ms: int = 150
 
 
 def _clamp(value: int, low: int, high: int) -> int:
@@ -335,8 +329,6 @@ def load_settings(
                     ak = str(values["activator_key"]).strip().lower()
                     if ak:
                         settings.activator_key = ak
-                if "focus_delay_ms" in values:
-                    settings.focus_delay_ms = int(values["focus_delay_ms"])
                 if "backspace_before_inject" in values:
                     settings.backspace = bool(values["backspace_before_inject"])
                 triggers = parse_triggers(values.get("triggers"))
@@ -366,8 +358,6 @@ def load_settings(
                     ak = str(data["activator_key"]).strip().lower()
                     if ak:
                         settings.activator_key = ak
-                if "focus_delay_ms" in data:
-                    settings.focus_delay_ms = int(data["focus_delay_ms"])
                 if "backspace_before_inject" in data:
                     settings.backspace = bool(data["backspace_before_inject"])
                 triggers = parse_triggers(data.get("triggers"))
@@ -396,13 +386,9 @@ def load_settings(
     env_window = os.environ.get("QUICK_ACCENTUATION_WINDOW_MS")
     if env_window:
         settings.window_ms = int(env_window)
-    env_focus = os.environ.get("QUICK_ACCENTUATION_FOCUS_DELAY_MS")
-    if env_focus:
-        settings.focus_delay_ms = int(env_focus)
 
     settings.hold_ms = _clamp(settings.hold_ms, 50, 5000)
     settings.window_ms = _clamp(settings.window_ms, 50, 10000)
-    settings.focus_delay_ms = _clamp(settings.focus_delay_ms, 0, 2000)
     return settings
 
 
@@ -498,18 +484,13 @@ class Sink(Protocol):
     def cycle_panel(self, index: int) -> None: ...
     def close_panel(self) -> None: ...
     def inject(self, text: str, backspaces: int) -> None: ...
-    def read_panel_state(self) -> str: ...
-    def wait_panel_state(self, value: str, timeout_s: float) -> bool: ...
-    def write_panel_state(self, value: str) -> None: ...
     def log(self, msg: str) -> None: ...
 
 
 class NoctaliaSink:
-    """Real side effects: Noctalia IPC, panel-state file, wtype injection."""
+    """Real side effects: Noctalia IPC and wtype injection."""
 
-    def __init__(self, focus_delay_ms: int = 150, state_path: Path | None = None):
-        self.focus_delay_ms = focus_delay_ms
-        self.state_path = state_path or panel_state_path()
+    def __init__(self):
         self.noctalia = shutil.which("noctalia")
         self.wtype = shutil.which("wtype")
         if not self.noctalia:
@@ -541,26 +522,6 @@ class NoctaliaSink:
             self.log(f"command error ({Path(args[0]).name}): {exc}")
         return None
 
-    # --- panel-state file ---
-
-    def read_panel_state(self) -> str:
-        try:
-            return self.state_path.read_text(encoding="utf-8").strip()
-        except FileNotFoundError:
-            return ""
-        except Exception as exc:
-            self.log(f"panel-state read error: {exc}")
-            return ""
-
-    def write_panel_state(self, value: str) -> None:
-        try:
-            self.state_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.state_path.with_suffix(".tmp")
-            tmp.write_text(value, encoding="utf-8")
-            os.replace(tmp, self.state_path)
-        except Exception as exc:
-            self.log(f"panel-state write error: {exc}")
-
     # --- Noctalia IPC ---
 
     def _msg(self, *args: str) -> None:
@@ -578,30 +539,16 @@ class NoctaliaSink:
         self._msg("plugin", PANEL_ID, "all", "cycle", str(index))
 
     def close_panel(self) -> None:
-        # The panel writes "closed" itself in onClose; the helper must not fake
-        # that ack, otherwise an injection could target the still-open panel.
         self._msg("panel-close", PANEL_ID)
-
-    def wait_panel_state(self, value: str, timeout_s: float) -> bool:
-        """Wait for the panel process to confirm a state transition."""
-        deadline = time.monotonic() + max(0.0, timeout_s)
-        while True:
-            if self.read_panel_state() == value:
-                return True
-            if time.monotonic() >= deadline:
-                return False
-            time.sleep(0.01)
 
     # --- Injection ---
 
     def inject(self, text: str, backspaces: int) -> None:
-        # The engine already waited for the panel's "closed" ack, so focus has
-        # returned to the application; this pause lets the compositor settle.
+        # The panel never takes keyboard focus, so the application already has
+        # it; inject immediately, with no focus delay.
         if not self.wtype:
             self.log("ERROR: wtype not found; nothing was typed")
             return
-        if self.focus_delay_ms > 0:
-            time.sleep(self.focus_delay_ms / 1000.0)
 
         # One process, one attempt: if it fails after deleting, there is no
         # retry that could delete a second time behind the user's back.
@@ -615,11 +562,6 @@ class NoctaliaSink:
 
 
 # --- Gesture engine ---------------------------------------------------------
-
-# The panel writes its own state file. Waiting for those acknowledgements is
-# what proves the target window is real before any destructive Backspace.
-PANEL_OPEN_ACK_TIMEOUT_S = 0.35
-PANEL_CLOSE_ACK_TIMEOUT_S = 0.50
 
 
 class Engine:
@@ -680,8 +622,6 @@ class Engine:
             if now - self.armed_at > self.settings.window_ms / 1000.0:
                 self.state = self.LATCH
                 self.sink.log("WINDOW EXPIRED -> gesture latched until trigger release")
-        elif self.state == self.OPEN:
-            self._sync_panel_state()
 
     def on_key(self, code: int, value: int, now: float) -> None:
         if code in (KEY_LEFTSHIFT, KEY_RIGHTSHIFT):
@@ -693,12 +633,17 @@ class Engine:
 
         if self.state != self.IDLE and code == self.trigger_code:
             if value == KEY_REPEAT:
-                if self.state in (self.HOLDING, self.ARMED):
-                    self.pre_open_repeats += 1
+                # The app sees every repeat because the panel has no focus.
+                self.leaked += 1
                 return
             if value == KEY_UP:
                 self._on_trigger_up()
                 return
+            return
+
+        if self.state == self.OPEN and code == self.activator_code and value == KEY_REPEAT:
+            # Repeats do not cycle, but the app still receives them.
+            self.leaked += 1
             return
 
         if value != KEY_DOWN:
@@ -720,8 +665,8 @@ class Engine:
         self.hold_start = 0.0
         self.armed_at = 0.0
         self.index = 0
-        self.pre_open_repeats = 0
-        self.panel_seen_open = False
+        # Exact number of characters this gesture inserted into the app.
+        self.leaked = 0
 
     def _shift(self) -> bool:
         return bool(self.shift_keys)
@@ -746,11 +691,13 @@ class Engine:
         self.hold_start = now
         self.armed_at = 0.0
         self.index = 0
-        self.pre_open_repeats = 0
-        self.panel_seen_open = False
+        self.leaked = 1  # the trigger press itself reaches the app
         self.sink.log("trigger down")
 
     def _on_activator(self, now: float) -> None:
+        if self.state != self.IDLE:
+            # The app receives this press: the panel never has focus.
+            self.leaked += 1
         if self.state == self.ARMED:
             elapsed = now - self.armed_at
             if elapsed <= self.settings.window_ms / 1000.0:
@@ -774,11 +721,9 @@ class Engine:
         variants = self._variants_for(self.trigger_char)
         self.state = self.OPEN
         self.index = 0
-        self.panel_seen_open = False
-        self.sink.write_panel_state("opening")
         self.sink.open_panel(self.trigger_char, variants, 1)
         self.sink.log(
-            f"OPEN variants={len(variants)} repeats={self.pre_open_repeats}"
+            f"OPEN variants={len(variants)} leaked={self.leaked}"
         )
 
     def _on_trigger_up(self) -> None:
@@ -792,58 +737,25 @@ class Engine:
     def _confirm(self) -> None:
         variants = self._variants_for(self.trigger_char)
         chosen = variants[self.index] if variants else self.trigger_char
+        backspaces = self.leaked if self.settings.backspace else 0
 
-        # A fast release can happen before tick() observes the panel state.
-        # Wait for the panel process itself to acknowledge that it opened; if
-        # it never does, the target window was never verified, so never delete.
-        if not self.panel_seen_open:
-            self.panel_seen_open = self.sink.wait_panel_state(
-                "open", PANEL_OPEN_ACK_TIMEOUT_S
-            )
-        if not self.panel_seen_open:
-            self.sink.log("panel never confirmed open -> no injection")
-            self.sink.close_panel()
-            self._reset()
-            return
-
-        if self.sink.read_panel_state() != "open":
-            self.sink.log("panel closed externally (Escape/outside click) -> no injection")
-            self.sink.close_panel()
-            self._reset()
-            return
-
-        backspaces = 2 if self.settings.backspace else 0
-
-        self.sink.log(
-            f"CONFIRM repeats={self.pre_open_repeats} backspaces={backspaces}"
-        )
-        self.sink.close_panel()
-        if not self.sink.wait_panel_state("closed", PANEL_CLOSE_ACK_TIMEOUT_S):
-            self.sink.log("panel close not confirmed -> no injection")
-            self._reset()
-            return
-
+        self.sink.log(f"CONFIRM backspaces={backspaces}")
         self._reset()
-        self.sink.inject(chosen, backspaces)
+        try:
+            # Inject first: the app has focus for the whole gesture, so the
+            # accent must be typed before any cosmetic panel teardown.
+            self.sink.inject(chosen, backspaces)
+        finally:
+            self.sink.close_panel()
 
     def _on_escape(self) -> None:
         if self.state == self.OPEN:
             self.sink.log("ESC -> cancel")
             self.sink.close_panel()
             self.state = self.LATCH
-            self.panel_seen_open = False
         elif self.state in (self.HOLDING, self.ARMED):
             self.sink.log("ESC -> gesture cancelled")
             self.state = self.LATCH
-
-    def _sync_panel_state(self) -> None:
-        panel_state = self.sink.read_panel_state()
-        if panel_state == "open":
-            self.panel_seen_open = True
-            return
-        if self.panel_seen_open and panel_state == "closed":
-            self.sink.log("panel was dismissed externally -> gesture cancelled")
-            self._reset()
 
 
 # --- Daemon -----------------------------------------------------------------
@@ -851,14 +763,13 @@ class Engine:
 
 def run_daemon() -> int:
     settings = load_settings()
-    sink = NoctaliaSink(focus_delay_ms=settings.focus_delay_ms)
+    sink = NoctaliaSink()
     engine = Engine(settings, sink)
 
     log(
         f"starting daemon (triggers={len(settings.triggers)}, "
         f"activator={settings.activator_key!r}, "
-        f"hold={settings.hold_ms}ms, window={settings.window_ms}ms, "
-        f"focus_delay={settings.focus_delay_ms}ms)"
+        f"hold={settings.hold_ms}ms, window={settings.window_ms}ms)"
     )
 
     devices = open_keyboard_devices()
@@ -905,7 +816,6 @@ def run_daemon() -> int:
                     last_mtimes = mtimes
                     try:
                         new_settings = load_settings()
-                        sink.focus_delay_ms = new_settings.focus_delay_ms
                         engine.update_settings(new_settings)
                         log(
                             f"settings reloaded (hold={new_settings.hold_ms}ms, "

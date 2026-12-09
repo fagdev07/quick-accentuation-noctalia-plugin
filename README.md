@@ -46,10 +46,10 @@ Rebuild/switch and log out and back in.
 1. Hold a trigger key (`a e i o u n` by default) for a moment (200 ms).
 2. Press `Space`. The accent menu opens in the center.
 3. Press `Space` again to move to the next accent.
-4. Release the key you were holding. The chosen accent is typed.
-5. `Escape` or clicking outside cancels.
+4. Release the key you were holding. The chosen accent is typed immediately.
+5. `Escape` cancels.
 
-While the menu is open, `Space` is captured so it doesn't leak into your app.
+The selector is a passive overlay: it never takes keyboard focus, so the app keeps every key you press and the accent lands the instant you release the trigger. The trigger press, its auto-repeats and every `Space` press are counted and deleted in the same `wtype` call that types the accent.
 
 ### Panels
 
@@ -75,9 +75,8 @@ The `helper` service has no UI. It just starts/stops the Python helper in the ba
 | --- | --- | --- | --- |
 | `hold_ms` | `int` | `200` | How long you need to hold the key before the menu can open (80–2000 ms). |
 | `activation_window_ms` | `int` | `650` | How long you have to press `Space` after holding the key (100–3000 ms). |
-| `activator_key` | `string` | `space` | The key that opens the menu. `Space` is the one the menu captures; other keys work as activator but may leak into the app while the menu is open. |
-| `focus_delay_ms` | `int` | `150` | Small pause before typing the accent, so focus goes back to your window first (0–2000 ms). |
-| `backspace_before_inject` | `bool` | `true` | Erases the leaked Space and the original key before typing the accent. Only runs after the selector confirmed it opened and closed; exactly 2 backspaces in the same `wtype` call, never retried. If the key auto-repeats while you hold it, those extra repeats are left in place: the event count cannot prove what the app received. |
+| `activator_key` | `string` | `space` | The key that opens the menu. The selector never captures keys, so every press reaches the app and is replaced by the accent. |
+| `backspace_before_inject` | `bool` | `true` | Deletes the trigger press, its auto-repeats and every activator press before typing the accent. All deletions and the replacement run in one `wtype` call and are never retried. |
 
 ## IPC
 
@@ -92,10 +91,10 @@ noctalia msg plugin fagdev07/quick-accentuation:selector all status     # log in
 ## Notes
 
 - No network access.
-- Files written (all inside the plugin's own data folder, `~/.local/state/noctalia/plugins/data/fagdev07/quick-accentuation/`): `triggers.conf` (your triggers/accents), `panel-state` (small open/closed flag), `helper.log` (helper event types, counts and errors; never key content), `helper.lock` (single-instance lock).
-- Processes it runs: `python3 helper/quick-accentuation-daemon.py` (the gesture helper) and `wtype` (to delete the two leaked characters and type the accent in one call). The helper runs as a Noctalia-owned stream, so Noctalia terminates it on reload, disable, uninstall or shutdown.
+- Files written (all inside the plugin's own data folder, `~/.local/state/noctalia/plugins/data/fagdev07/quick-accentuation/`): `triggers.conf` (your triggers/accents), `helper.log` (helper event types, counts and errors; never key content), `helper.lock` (single-instance lock).
+- Processes it runs: `python3 helper/quick-accentuation-daemon.py` (the gesture helper) and `wtype` (to delete the characters the gesture leaked and type the accent in one call). The helper runs as a Noctalia-owned stream, so Noctalia terminates it on reload, disable, uninstall or shutdown.
 - The helper reads `/dev/input/event*` without grabbing the device, so normal typing is never blocked. Trigger presses and chosen characters are never written to logs or disk.
-- The menu is a normal Noctalia panel, so `Escape` and outside click always close it. A helper crash can't leave an unclosable surface behind.
+- The selector panel never takes keyboard focus, so it can never trap the keyboard. The helper closes it after injecting or cancelling; if the helper crashes with the menu open, the overlay is inert and disappears on the next panel open or plugin reload.
 - After updating the plugin, reload/restart Noctalia so the helper restarts with the new code.
 
 ### Troubleshooting

@@ -10,15 +10,11 @@
     },
     "activator_key": {
       "label": "Activator key",
-      "description": "Key pressed while holding a trigger to open the selector. Default: space. Note: the panel only captures Space; other keys work as activator but may leak to the focused app while the panel is open."
-    },
-    "focus_delay_ms": {
-      "label": "Focus delay before inject (ms)",
-      "description": "Wait time after closing the panel before typing the accent, so focus returns to the target app."
+      "description": "Key pressed while holding a trigger to open the selector. Default: space. The selector never takes keyboard focus, so every press reaches the focused app and is replaced by the chosen accent."
     },
     "backspace_before_inject": {
       "label": "Backspace before inject",
-      "description": "Delete the leaked activator and the original trigger character before typing the selected accent. Only runs after the selector confirmed it opened and closed."
+      "description": "Delete the trigger press, its auto-repeats and every activator press before typing the selected accent. All deletions and the accent go in one wtype call and are never retried."
     }
   },
   "panel": {

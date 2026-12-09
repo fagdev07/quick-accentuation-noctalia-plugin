@@ -39,17 +39,12 @@ REPEAT = daemon.KEY_REPEAT
 
 
 class FakeSink:
-    def __init__(self, ack_open=True, ack_close=True):
+    def __init__(self):
         self.actions: list[tuple] = []
         self.logs: list[str] = []
-        self.panel_state = ""
-        # Models the panel process writing panel-state in onOpen/onClose.
-        self.ack_open = ack_open
-        self.ack_close = ack_close
 
     def open_panel(self, trigger, variants, index):
         self.actions.append(("open", trigger, list(variants), index))
-        self.panel_state = "opening"
 
     def cycle_panel(self, index):
         self.actions.append(("cycle", index))
@@ -57,25 +52,8 @@ class FakeSink:
     def close_panel(self):
         self.actions.append(("close",))
 
-    def wait_panel_state(self, value, timeout_s):
-        if self.panel_state == value:
-            return True
-        if value == "open" and self.ack_open:
-            self.panel_state = "open"
-            return True
-        if value == "closed" and self.ack_close:
-            self.panel_state = "closed"
-            return True
-        return False
-
     def inject(self, text, backspaces):
         self.actions.append(("inject", text, backspaces))
-
-    def read_panel_state(self):
-        return self.panel_state
-
-    def write_panel_state(self, value):
-        self.panel_state = value
 
     def log(self, msg):
         self.logs.append(msg)
@@ -84,14 +62,13 @@ class FakeSink:
         return [action[0] for action in self.actions]
 
 
-def make_engine(hold_ms=350, window_ms=650, variants=None, triggers=("a", "e")):
+def make_engine(hold_ms=350, window_ms=650, variants=None, triggers=("a", "e"), backspace=True):
     settings = daemon.Settings(
         hold_ms=hold_ms,
         window_ms=window_ms,
         triggers=tuple(triggers),
         variants={"a": ["à", "á", "â"], "e": ["è", "é"]} if variants is None else variants,
-        backspace=True,
-        focus_delay_ms=0,
+        backspace=backspace,
     )
     sink = FakeSink()
     return daemon.Engine(settings, sink), sink
@@ -105,10 +82,14 @@ def release(engine, code, now):
     engine.on_key(code, UP, now)
 
 
+def last_inject(sink):
+    return [action for action in sink.actions if action[0] == "inject"][-1]
+
+
 class TextApp:
-    """Models what the focused application receives, including the first
-    Space leak (the daemon is non-grabbing, so that keydown reaches the app
-    before the panel can open)."""
+    """Models what the focused application receives. The panel never takes
+    focus, so every trigger and activator press (and auto-repeat) lands in
+    the app and must be deleted by the injection."""
 
     def __init__(self):
         self.buffer = ""
@@ -144,7 +125,6 @@ class TextReplacementTests(unittest.TestCase):
             triggers=("a",),
             variants={"a": ["à", "á", "â"]},
             backspace=True,
-            focus_delay_ms=0,
         )
         sink = FakeSinkWithApp(app)
         engine = daemon.Engine(settings, sink)
@@ -154,12 +134,9 @@ class TextReplacementTests(unittest.TestCase):
         engine.tick(0.36)
         app.type_text(" ")  # first Space leaks before the panel opens
         press(engine, KEY_SPACE, 0.40)
-        sink.panel_state = "open"
-        engine.tick(0.41)
-        press(engine, KEY_SPACE, 0.50)  # captured by the panel, no app space
         release(engine, KEY_A, 0.60)
 
-        self.assertEqual(app.buffer, "á")
+        self.assertEqual(app.buffer, "à")
 
     def test_uppercase_accent_replaces_uppercase_letter(self):
         app = TextApp()
@@ -169,7 +146,6 @@ class TextReplacementTests(unittest.TestCase):
             triggers=("a",),
             variants={"a": ["à", "á"]},
             backspace=True,
-            focus_delay_ms=0,
         )
         sink = FakeSinkWithApp(app)
         engine = daemon.Engine(settings, sink)
@@ -181,13 +157,11 @@ class TextReplacementTests(unittest.TestCase):
         engine.tick(0.36)
         app.type_text(" ")
         press(engine, KEY_SPACE, 0.40)
-        sink.panel_state = "open"
-        engine.tick(0.41)
         release(engine, KEY_A, 0.50)
 
         self.assertEqual(app.buffer, "À")
 
-    def test_repeats_leave_extra_chars_but_never_delete_word(self):
+    def test_trigger_repeats_are_counted_and_deleted(self):
         app = TextApp()
         settings = daemon.Settings(
             hold_ms=350,
@@ -195,7 +169,6 @@ class TextReplacementTests(unittest.TestCase):
             triggers=("a",),
             variants={"a": ["à"]},
             backspace=True,
-            focus_delay_ms=0,
         )
         sink = FakeSinkWithApp(app)
         engine = daemon.Engine(settings, sink)
@@ -211,13 +184,60 @@ class TextReplacementTests(unittest.TestCase):
         engine.tick(0.36)
         app.type_text(" ")
         press(engine, KEY_SPACE, 0.40)
-        sink.panel_state = "open"
-        engine.tick(0.41)
         release(engine, KEY_A, 0.50)
 
-        # Only leaked space + last trigger char replaced. Extra repeat chars
-        # remain, but the word prefix "hol" must be untouched.
-        self.assertEqual(app.buffer, "holaaà")
+        # Trigger press + 2 repeats + leaked space are all deleted; the word
+        # before the trigger is untouched.
+        self.assertEqual(app.buffer, "holà")
+        self.assertEqual(last_inject(sink), ("inject", "à", 4))
+
+    def test_space_repeats_are_counted_and_deleted(self):
+        app = TextApp()
+        settings = daemon.Settings(
+            hold_ms=350,
+            window_ms=650,
+            triggers=("a",),
+            variants={"a": ["à", "á"]},
+            backspace=True,
+        )
+        sink = FakeSinkWithApp(app)
+        engine = daemon.Engine(settings, sink)
+
+        app.type_text("a")
+        press(engine, KEY_A, 0.0)
+        engine.tick(0.36)
+        app.type_text(" ")
+        press(engine, KEY_SPACE, 0.40)  # opens panel
+        app.type_text(" ")
+        engine.on_key(KEY_SPACE, REPEAT, 0.41)
+        app.type_text(" ")
+        engine.on_key(KEY_SPACE, REPEAT, 0.42)
+        release(engine, KEY_A, 0.50)
+
+        # Trigger + 3 leaked spaces = 4 backspaces.
+        self.assertEqual(last_inject(sink), ("inject", "à", 4))
+        self.assertEqual(app.buffer, "à")
+
+    def test_backspace_disabled_keeps_leaked_chars(self):
+        app = TextApp()
+        settings = daemon.Settings(
+            hold_ms=350,
+            window_ms=650,
+            triggers=("a",),
+            variants={"a": ["à"]},
+            backspace=False,
+        )
+        sink = FakeSinkWithApp(app)
+        engine = daemon.Engine(settings, sink)
+
+        app.type_text("a ")
+        press(engine, KEY_A, 0.0)
+        engine.tick(0.36)
+        press(engine, KEY_SPACE, 0.40)
+        release(engine, KEY_A, 0.50)
+
+        self.assertEqual(last_inject(sink), ("inject", "à", 0))
+        self.assertEqual(app.buffer, "a à")
 
 
 class GestureTests(unittest.TestCase):
@@ -228,13 +248,26 @@ class GestureTests(unittest.TestCase):
         press(engine, KEY_SPACE, 0.40)
         self.assertEqual(sink.kinds(), ["open"])
         self.assertEqual(sink.actions[0], ("open", "a", ["à", "á", "â"], 1))
-        sink.panel_state = "open"
-        engine.tick(0.41)
         release(engine, KEY_A, 0.60)
 
-        self.assertEqual(sink.kinds(), ["open", "close", "inject"])
-        self.assertEqual(sink.actions[-1], ("inject", "à", 2))
+        # Injection comes before the cosmetic panel close.
+        self.assertEqual(sink.kinds(), ["open", "inject", "close"])
+        self.assertEqual(sink.actions[1], ("inject", "à", 2))
         self.assertEqual(engine.state, engine.IDLE)
+
+    def test_fast_release_injects_immediately_without_waiting(self):
+        engine, sink = make_engine()
+        press(engine, KEY_A, 0.0)
+        engine.tick(0.36)
+        press(engine, KEY_SPACE, 0.40)
+        # User releases instantly, before any tick observes the panel.
+        t0 = time.monotonic()
+        release(engine, KEY_A, 0.401)
+        elapsed = time.monotonic() - t0
+
+        self.assertEqual(sink.kinds(), ["open", "inject", "close"])
+        self.assertEqual(sink.actions[1], ("inject", "à", 2))
+        self.assertLess(elapsed, 0.05)
 
     def test_cycle_uses_authoritative_index(self):
         engine, sink = make_engine()
@@ -245,10 +278,9 @@ class GestureTests(unittest.TestCase):
         press(engine, KEY_SPACE, 0.60)
         self.assertEqual([a for a in sink.actions if a[0] == "cycle"], [("cycle", 2), ("cycle", 3)])
 
-        sink.panel_state = "open"
-        engine.tick(0.61)
         release(engine, KEY_A, 0.70)
-        self.assertEqual(sink.actions[-1], ("inject", "â", 2))
+        # Trigger + 3 activator presses all reached the app.
+        self.assertEqual(last_inject(sink), ("inject", "â", 4))
 
     def test_cycle_wraps_to_first(self):
         engine, sink = make_engine()
@@ -316,76 +348,20 @@ class GestureTests(unittest.TestCase):
         press(engine, KEY_A, 0.0)
         engine.tick(0.36)
         press(engine, KEY_SPACE, 0.40)
-        sink.panel_state = "open"
-        engine.tick(0.41)
         press(engine, KEY_ESC, 0.50)
         self.assertEqual(engine.state, engine.LATCH)
         release(engine, KEY_A, 0.60)
         self.assertEqual(sink.kinds(), ["open", "close"])
         self.assertNotIn("inject", sink.kinds())
 
-    def test_external_panel_close_cancels_injection(self):
-        engine, sink = make_engine()
-        press(engine, KEY_A, 0.0)
-        engine.tick(0.36)
-        press(engine, KEY_SPACE, 0.40)
-        sink.panel_state = "open"
-        engine.tick(0.41)
-        sink.panel_state = "closed"  # outside click / host dismissal
-        engine.tick(0.42)
-        self.assertEqual(engine.state, engine.IDLE)
-        release(engine, KEY_A, 0.50)
-        self.assertNotIn("inject", sink.kinds())
+        # A brand-new gesture still works after a cancel.
+        press(engine, KEY_A, 2.00)
+        engine.tick(2.36)
+        press(engine, KEY_SPACE, 2.40)
+        release(engine, KEY_A, 2.50)
+        self.assertEqual(last_inject(sink), ("inject", "à", 2))
 
-    def test_fast_release_waits_for_panel_ack_then_injects(self):
-        engine, sink = make_engine()
-        press(engine, KEY_A, 0.0)
-        engine.tick(0.36)
-        press(engine, KEY_SPACE, 0.40)
-        # panel still says "opening": the user released immediately. The
-        # engine waits for the panel's own "open" ack before injecting.
-        release(engine, KEY_A, 0.41)
-        self.assertEqual(sink.actions[-1], ("inject", "à", 2))
-
-    def test_unconfirmed_panel_never_injects_or_deletes(self):
-        engine, sink = make_engine()
-        sink.ack_open = False
-        press(engine, KEY_A, 0.0)
-        engine.tick(0.36)
-        press(engine, KEY_SPACE, 0.40)
-        release(engine, KEY_A, 0.41)
-        self.assertEqual(sink.kinds(), ["open", "close"])
-        self.assertNotIn("inject", sink.kinds())
-
-    def test_unconfirmed_panel_close_never_injects_or_deletes(self):
-        engine, sink = make_engine()
-        sink.ack_close = False
-        press(engine, KEY_A, 0.0)
-        engine.tick(0.36)
-        press(engine, KEY_SPACE, 0.40)
-        sink.panel_state = "open"
-        engine.tick(0.41)
-        release(engine, KEY_A, 0.50)
-        self.assertEqual(sink.kinds(), ["open", "close"])
-        self.assertNotIn("inject", sink.kinds())
-
-    def test_trigger_repeats_do_not_expand_backspace(self):
-        engine, sink = make_engine()
-        press(engine, KEY_A, 0.0)
-        engine.on_key(KEY_A, REPEAT, 0.10)
-        engine.on_key(KEY_A, REPEAT, 0.20)
-        engine.tick(0.36)
-        engine.on_key(KEY_A, REPEAT, 0.37)
-        press(engine, KEY_SPACE, 0.40)
-        sink.panel_state = "open"
-        engine.tick(0.41)
-        release(engine, KEY_A, 0.50)
-        # Only the leaked space + the original trigger char are replaced.
-        # Auto-repeat chars may remain in the app; deleting by an unreliable
-        # evdev repeat count can eat into the previous word.
-        self.assertEqual(sink.actions[-1], ("inject", "à", 2))
-
-    def test_space_repeat_does_not_cycle(self):
+    def test_space_repeat_does_not_cycle_but_is_counted(self):
         engine, sink = make_engine()
         press(engine, KEY_A, 0.0)
         engine.tick(0.36)
@@ -393,6 +369,8 @@ class GestureTests(unittest.TestCase):
         engine.on_key(KEY_SPACE, REPEAT, 0.41)
         engine.on_key(KEY_SPACE, REPEAT, 0.42)
         self.assertNotIn("cycle", sink.kinds())
+        release(engine, KEY_A, 0.50)
+        self.assertEqual(last_inject(sink), ("inject", "à", 4))
 
     def test_uppercase_trigger_uses_uppercase_variants(self):
         engine, sink = make_engine()
@@ -402,10 +380,8 @@ class GestureTests(unittest.TestCase):
         engine.tick(0.36)
         press(engine, KEY_SPACE, 0.40)
         self.assertEqual(sink.actions[0], ("open", "A", ["À", "Á", "Â"], 1))
-        sink.panel_state = "open"
-        engine.tick(0.41)
         release(engine, KEY_A, 0.50)
-        self.assertEqual(sink.actions[-1], ("inject", "À", 2))
+        self.assertEqual(last_inject(sink), ("inject", "À", 2))
 
     def test_shift_is_tracked_across_gestures(self):
         engine, sink = make_engine()
@@ -437,10 +413,8 @@ class GestureTests(unittest.TestCase):
         press(engine, KEY_A, 0.0)
         engine.tick(0.36)
         press(engine, KEY_SPACE, 0.40)
-        sink.panel_state = "open"
-        engine.tick(0.41)
         release(engine, KEY_A, 0.50)
-        self.assertEqual(sink.actions[-1], ("inject", "a", 2))
+        self.assertEqual(last_inject(sink), ("inject", "a", 2))
 
 
 class LoggingPrivacyTests(unittest.TestCase):
@@ -451,8 +425,6 @@ class LoggingPrivacyTests(unittest.TestCase):
         press(engine, KEY_Z, 0.0)
         engine.tick(0.36)
         press(engine, KEY_SPACE, 0.40)
-        sink.panel_state = "open"
-        engine.tick(0.41)
         press(engine, KEY_SPACE, 0.50)  # cycles to ź
         release(engine, KEY_Z, 0.60)
 
@@ -467,7 +439,6 @@ class LoggingPrivacyTests(unittest.TestCase):
 class InjectionTests(unittest.TestCase):
     def _sink(self):
         sink = daemon.NoctaliaSink.__new__(daemon.NoctaliaSink)
-        sink.focus_delay_ms = 0
         sink.wtype = "/usr/bin/wtype"
         sink.calls = []
 
@@ -478,12 +449,21 @@ class InjectionTests(unittest.TestCase):
         sink._run = fake_run
         return sink
 
-    def test_inject_uses_one_wtype_call_with_both_backspaces(self):
+    def test_inject_uses_one_wtype_call_with_all_backspaces(self):
         sink = self._sink()
-        sink.inject("á", 2)
+        sink.inject("á", 4)
         self.assertEqual(
             sink.calls,
-            [["/usr/bin/wtype", "-k", "BackSpace", "-k", "BackSpace", "--", "á"]],
+            [
+                [
+                    "/usr/bin/wtype",
+                    "-k", "BackSpace",
+                    "-k", "BackSpace",
+                    "-k", "BackSpace",
+                    "-k", "BackSpace",
+                    "--", "á",
+                ]
+            ],
         )
 
     def test_missing_wtype_never_deletes_or_types(self):
@@ -571,7 +551,6 @@ class SettingsTests(unittest.TestCase):
                     "hold_ms": 200,
                     "activation_window_ms": 400,
                     "triggers": "a,o",
-                    "focus_delay_ms": 90,
                     "backspace_before_inject": False,
                 }),
                 encoding="utf-8",
@@ -584,7 +563,6 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(settings.hold_ms, 200)
             self.assertEqual(settings.window_ms, 400)
             self.assertEqual(settings.triggers, ("a", "o"))
-            self.assertEqual(settings.focus_delay_ms, 90)
             self.assertFalse(settings.backspace)
 
     def test_invalid_values_are_clamped(self):

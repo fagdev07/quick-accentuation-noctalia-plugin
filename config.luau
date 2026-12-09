@@ -4,7 +4,6 @@
 --   CHAR=variant1,variant2,...
 -- Helper watches this file and reloads automatically.
 
-local MAX_SLOTS = 24
 local triggers = {}
 local statusMsg = ""
 
@@ -188,6 +187,46 @@ local function load()
     end
 end
 
+local render
+
+local function setChar(slot, value)
+    if triggers[slot] then
+        -- One whole UTF-8 codepoint, not one byte (the daemon rejects a split
+        -- multi-byte sequence, so the trigger would look saved but never fire).
+        triggers[slot].char = firstUtf8Char(string.lower(tostring(value or "")))
+        save()
+        render()
+    end
+end
+
+local function setVariants(slot, value)
+    if triggers[slot] then
+        triggers[slot].variants = tostring(value or "")
+        save()
+        render()
+    end
+end
+
+local function deleteTrigger(slot)
+    if triggers[slot] then
+        table.remove(triggers, slot)
+        save()
+        render()
+    end
+end
+
+local function addTrigger()
+    table.insert(triggers, { char = "", variants = "" })
+    statusMsg = ""
+    render()
+end
+
+local function resetDefaults()
+    triggers = defaultTriggers()
+    save()
+    render()
+end
+
 local function render()
     local rows = {}
 
@@ -204,40 +243,37 @@ local function render()
         fontSize = 11,
         color = "on_surface",
         opacity = 0.65,
-        wrap = true,
     }))
 
     table.insert(rows, ui.separator({ thickness = 1, color = "outline_variant/0.25", spacing = 2 }))
 
     local triggerRows = {}
     for i, t in triggers do
-        if i <= MAX_SLOTS then
-            local idx = i
-            table.insert(triggerRows, ui.row({ gap = 8, align = "center" }, {
-                ui.input({
-                    key = "trig-" .. idx,
-                    value = t.char or "",
-                    placeholder = "a",
-                    width = 56,
-                    fontSize = 14,
-                    onChange = "onTriggerChar_" .. idx,
-                }),
-                ui.input({
-                    key = "vars-" .. idx,
-                    value = t.variants or "",
-                    placeholder = "á,à,â",
-                    flexGrow = 1,
-                    fontSize = 13,
-                    onChange = "onTriggerVariants_" .. idx,
-                }),
-                ui.button({
-                    text = "✕",
-                    variant = "destructive",
-                    width = 40,
-                    onClick = "onDelete_" .. idx,
-                }),
-            }))
-        end
+        local slot = i
+        table.insert(triggerRows, ui.row({ gap = 8, align = "center" }, {
+            ui.input({
+                key = "trig-" .. slot,
+                value = t.char or "",
+                placeholder = "a",
+                width = 56,
+                fontSize = 14,
+                onChange = function(value) setChar(slot, value) end,
+            }),
+            ui.input({
+                key = "vars-" .. slot,
+                value = t.variants or "",
+                placeholder = "á,à,â",
+                flexGrow = 1,
+                fontSize = 13,
+                onChange = function(value) setVariants(slot, value) end,
+            }),
+            ui.button({
+                text = "✕",
+                variant = "destructive",
+                width = 40,
+                onClick = function() deleteTrigger(slot) end,
+            }),
+        }))
     end
 
     if #triggers == 0 then
@@ -249,158 +285,16 @@ local function render()
         }))
     end
 
-    table.insert(rows, ui.scroll({ flexGrow = 1, maxHeight = 340 }, {
+    table.insert(rows, ui.scroll({ flexGrow = 1 }, {
         ui.column({ gap = 8 }, triggerRows),
     }))
 
     table.insert(rows, ui.row({ gap = 8, justify = "space_between" }, {
-        ui.button({ text = "+ Add trigger", variant = "primary", onClick = "onAdd" }),
-        ui.button({ text = "Reset defaults", variant = "secondary", onClick = "onResetDefaults" }),
+        ui.button({ text = "+ Add trigger", variant = "primary", onClick = function() addTrigger() end }),
+        ui.button({ text = "Reset defaults", variant = "secondary", onClick = function() resetDefaults() end }),
     }))
 
     panel.render(ui.column({ padding = 16, gap = 12, align = "stretch" }, rows))
-end
-
--- Fixed-slot handlers. Noctalia luau sandbox makes _G readonly, so handlers
--- must be declared as global functions at file scope.
-
-local function handleChar(slot, value)
-    if triggers[slot] then
-        -- One whole UTF-8 codepoint, not one byte (the daemon rejects a split
-        -- multi-byte sequence, so the trigger would look saved but never fire).
-        triggers[slot].char = firstUtf8Char(string.lower(tostring(value or "")))
-        save()
-        render()
-    end
-end
-
-local function handleVariants(slot, value)
-    if triggers[slot] then
-        triggers[slot].variants = tostring(value or "")
-        save()
-        render()
-    end
-end
-
-local function handleDelete(slot)
-    if triggers[slot] then
-        table.remove(triggers, slot)
-        save()
-        render()
-    end
-end
-
-function onTriggerChar_1(value) handleChar(1, value) end
-function onTriggerVariants_1(value) handleVariants(1, value) end
-function onDelete_1() handleDelete(1) end
-
-function onTriggerChar_2(value) handleChar(2, value) end
-function onTriggerVariants_2(value) handleVariants(2, value) end
-function onDelete_2() handleDelete(2) end
-
-function onTriggerChar_3(value) handleChar(3, value) end
-function onTriggerVariants_3(value) handleVariants(3, value) end
-function onDelete_3() handleDelete(3) end
-
-function onTriggerChar_4(value) handleChar(4, value) end
-function onTriggerVariants_4(value) handleVariants(4, value) end
-function onDelete_4() handleDelete(4) end
-
-function onTriggerChar_5(value) handleChar(5, value) end
-function onTriggerVariants_5(value) handleVariants(5, value) end
-function onDelete_5() handleDelete(5) end
-
-function onTriggerChar_6(value) handleChar(6, value) end
-function onTriggerVariants_6(value) handleVariants(6, value) end
-function onDelete_6() handleDelete(6) end
-
-function onTriggerChar_7(value) handleChar(7, value) end
-function onTriggerVariants_7(value) handleVariants(7, value) end
-function onDelete_7() handleDelete(7) end
-
-function onTriggerChar_8(value) handleChar(8, value) end
-function onTriggerVariants_8(value) handleVariants(8, value) end
-function onDelete_8() handleDelete(8) end
-
-function onTriggerChar_9(value) handleChar(9, value) end
-function onTriggerVariants_9(value) handleVariants(9, value) end
-function onDelete_9() handleDelete(9) end
-
-function onTriggerChar_10(value) handleChar(10, value) end
-function onTriggerVariants_10(value) handleVariants(10, value) end
-function onDelete_10() handleDelete(10) end
-
-function onTriggerChar_11(value) handleChar(11, value) end
-function onTriggerVariants_11(value) handleVariants(11, value) end
-function onDelete_11() handleDelete(11) end
-
-function onTriggerChar_12(value) handleChar(12, value) end
-function onTriggerVariants_12(value) handleVariants(12, value) end
-function onDelete_12() handleDelete(12) end
-
-function onTriggerChar_13(value) handleChar(13, value) end
-function onTriggerVariants_13(value) handleVariants(13, value) end
-function onDelete_13() handleDelete(13) end
-
-function onTriggerChar_14(value) handleChar(14, value) end
-function onTriggerVariants_14(value) handleVariants(14, value) end
-function onDelete_14() handleDelete(14) end
-
-function onTriggerChar_15(value) handleChar(15, value) end
-function onTriggerVariants_15(value) handleVariants(15, value) end
-function onDelete_15() handleDelete(15) end
-
-function onTriggerChar_16(value) handleChar(16, value) end
-function onTriggerVariants_16(value) handleVariants(16, value) end
-function onDelete_16() handleDelete(16) end
-
-function onTriggerChar_17(value) handleChar(17, value) end
-function onTriggerVariants_17(value) handleVariants(17, value) end
-function onDelete_17() handleDelete(17) end
-
-function onTriggerChar_18(value) handleChar(18, value) end
-function onTriggerVariants_18(value) handleVariants(18, value) end
-function onDelete_18() handleDelete(18) end
-
-function onTriggerChar_19(value) handleChar(19, value) end
-function onTriggerVariants_19(value) handleVariants(19, value) end
-function onDelete_19() handleDelete(19) end
-
-function onTriggerChar_20(value) handleChar(20, value) end
-function onTriggerVariants_20(value) handleVariants(20, value) end
-function onDelete_20() handleDelete(20) end
-
-function onTriggerChar_21(value) handleChar(21, value) end
-function onTriggerVariants_21(value) handleVariants(21, value) end
-function onDelete_21() handleDelete(21) end
-
-function onTriggerChar_22(value) handleChar(22, value) end
-function onTriggerVariants_22(value) handleVariants(22, value) end
-function onDelete_22() handleDelete(22) end
-
-function onTriggerChar_23(value) handleChar(23, value) end
-function onTriggerVariants_23(value) handleVariants(23, value) end
-function onDelete_23() handleDelete(23) end
-
-function onTriggerChar_24(value) handleChar(24, value) end
-function onTriggerVariants_24(value) handleVariants(24, value) end
-function onDelete_24() handleDelete(24) end
-
-function onAdd()
-    if #triggers >= MAX_SLOTS then
-        statusMsg = "Max triggers reached"
-        render()
-        return
-    end
-    table.insert(triggers, { char = "", variants = "" })
-    statusMsg = ""
-    render()
-end
-
-function onResetDefaults()
-    triggers = defaultTriggers()
-    save()
-    render()
 end
 
 function onOpen(_context)
@@ -410,7 +304,4 @@ function onOpen(_context)
 end
 
 function onClose()
-end
-
-function onConfigChanged()
 end
