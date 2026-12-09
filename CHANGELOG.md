@@ -11,6 +11,7 @@
 - Removed the silent `ydotool`/`dotool`/clipboard fallbacks; `wtype` is the only injection backend.
 - Unplugged input devices are dropped instead of spinning `select()` at 100% CPU.
 - The config panel saves one whole UTF-8 trigger character instead of truncating a multi-byte one.
+- Missing keyboard permissions now show a notification instead of only a log line.
 
 ## [0.3.0] - 2026-12-05
 

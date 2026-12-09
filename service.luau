@@ -64,7 +64,15 @@ local function startHelper()
     streamActive = noctalia.runStream(cmd, function(line)
         -- Surface failures in the Noctalia log; the helper never prints key
         -- content, only event types, counts and errors.
-        if type(line) == "string" and string.find(line, "ERROR", 1, true) then
+        if type(line) ~= "string" then
+            return
+        end
+        if string.find(line, "no keyboard /dev/input", 1, true) then
+            -- The most common first-install failure; the log alone is easy
+            -- to miss, so tell the user what to fix.
+            log(line)
+            notify("No keyboard access. Add your user to the 'input' group, then log out and back in.")
+        elseif string.find(line, "ERROR", 1, true) then
             log(line)
         end
     end)
