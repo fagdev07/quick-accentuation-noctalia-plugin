@@ -10,6 +10,7 @@ import importlib.util
 import json
 import fcntl
 import os
+import struct
 import sys
 import tempfile
 import threading
@@ -501,6 +502,38 @@ class InjectionTests(unittest.TestCase):
         self.assertEqual(len(sink.calls), 1)
 
 
+class DeviceReadTests(unittest.TestCase):
+    def test_pending_nothing_is_an_empty_batch(self):
+        read_fd, write_fd = os.pipe()
+        try:
+            os.set_blocking(read_fd, False)
+            self.assertEqual(daemon.read_events(read_fd), [])
+        finally:
+            os.close(read_fd)
+            os.close(write_fd)
+
+    def test_dead_device_is_reported_so_the_caller_can_drop_it(self):
+        read_fd, write_fd = os.pipe()
+        os.close(read_fd)
+        try:
+            self.assertIsNone(daemon.read_events(read_fd))
+        finally:
+            os.close(write_fd)
+
+    def test_key_event_batch_is_decoded(self):
+        read_fd, write_fd = os.pipe()
+        try:
+            event = struct.pack(daemon.EVENT_FMT, 0, 0, daemon.EV_KEY, KEY_A, DOWN)
+            os.write(write_fd, event)
+            self.assertEqual(
+                daemon.read_events(read_fd),
+                [(daemon.EV_KEY, KEY_A, DOWN)],
+            )
+        finally:
+            os.close(read_fd)
+            os.close(write_fd)
+
+
 class SettingsTests(unittest.TestCase):
     def test_loads_plugin_settings_from_noctalia_toml(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -621,10 +654,11 @@ class SettingsTests(unittest.TestCase):
                 self.assertTrue(
                     daemon.acquire_single_instance_lock(lock_path, timeout_s=1.0)
                 )
-                self.assertTrue(released.is_set())
             finally:
                 daemon.release_single_instance_lock()
                 thread.join()
+            # The unlock can be observed by flock() a hair before set() runs.
+            self.assertTrue(released.is_set())
 
     def test_parse_triggers_accepts_string_and_list(self):
         self.assertEqual(daemon.parse_triggers("a, e ,i"), ("a", "e", "i"))

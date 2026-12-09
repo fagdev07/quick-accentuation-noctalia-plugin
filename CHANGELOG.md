@@ -9,6 +9,8 @@
 - All helper/log paths are shell-quoted, and `exec` makes python the direct stream child.
 - Shipped accent defaults are embedded in the daemon, so a missing `variants.json` cannot break a fresh install.
 - Removed the silent `ydotool`/`dotool`/clipboard fallbacks; `wtype` is the only injection backend.
+- Unplugged input devices are dropped instead of spinning `select()` at 100% CPU.
+- The config panel saves one whole UTF-8 trigger character instead of truncating a multi-byte one.
 
 ## [0.3.0] - 2026-12-05
 

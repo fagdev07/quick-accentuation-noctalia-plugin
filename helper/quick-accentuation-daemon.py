@@ -36,7 +36,9 @@ The first Space is seen by the focused application before the panel can open
 leaked Space plus the original trigger character, then types the accent.
 Only those two characters are deleted so the replacement never eats into the
 word before the trigger. The deletion runs in the same wtype invocation as
-the replacement and is never retried.
+the replacement and is never retried. Keyboard auto-repeat is deliberately
+not counted: a repeat seen on the event device is not proof that the focused
+application received it, and deleting by that count could eat into the word.
 """
 
 from __future__ import annotations
@@ -466,14 +468,26 @@ def open_keyboard_devices() -> list[tuple[int, str]]:
     return devices
 
 
-def read_events(fd: int):
+def read_events(fd: int) -> list[tuple[int, int, int]] | None:
+    """Read pending events from one device.
+
+    Returns an empty list when nothing is pending and None when the device is
+    gone (unplugged). The caller must drop a None device: keeping a dead fd in
+    select() makes it report readable forever and spins the daemon at 100% CPU.
+    """
     try:
         data = os.read(fd, EVENT_SIZE * 64)
-    except (BlockingIOError, OSError):
-        return
+    except BlockingIOError:
+        return []
+    except OSError as exc:
+        log(f"input device read error: {exc}")
+        return None
+
+    events = []
     for offset in range(0, len(data) - EVENT_SIZE + 1, EVENT_SIZE):
         _sec, _usec, etype, code, value = struct.unpack_from(EVENT_FMT, data, offset)
-        yield etype, code, value
+        events.append((etype, code, value))
+    return events
 
 
 # --- Sink interface ---------------------------------------------------------
@@ -905,8 +919,16 @@ def run_daemon() -> int:
 
             try:
                 engine.tick(now)
-                for fd in ready:
-                    for etype, code, value in read_events(fd):
+                for fd in list(ready):
+                    events = read_events(fd)
+                    if events is None:
+                        fds.remove(fd)
+                        try:
+                            os.close(fd)
+                        except OSError:
+                            pass
+                        continue
+                    for etype, code, value in events:
                         if etype == EV_KEY:
                             engine.on_key(code, value, now)
             except Exception:
@@ -917,6 +939,10 @@ def run_daemon() -> int:
                 except Exception:
                     traceback.print_exc()
                 engine.reset()
+
+            if not fds:
+                log("all keyboard devices are gone; exiting")
+                break
     finally:
         log("shutting down; closing selector panel")
         try:

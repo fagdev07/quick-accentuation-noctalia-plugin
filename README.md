@@ -77,7 +77,7 @@ The `helper` service has no UI. It just starts/stops the Python helper in the ba
 | `activation_window_ms` | `int` | `650` | How long you have to press `Space` after holding the key (100–3000 ms). |
 | `activator_key` | `string` | `space` | The key that opens the menu. `Space` is the one the menu captures; other keys work as activator but may leak into the app while the menu is open. |
 | `focus_delay_ms` | `int` | `150` | Small pause before typing the accent, so focus goes back to your window first (0–2000 ms). |
-| `backspace_before_inject` | `bool` | `true` | Erases the leaked Space and the original key before typing the accent. Only runs after the selector confirmed it opened and closed; exactly 2 backspaces in the same `wtype` call, never retried. |
+| `backspace_before_inject` | `bool` | `true` | Erases the leaked Space and the original key before typing the accent. Only runs after the selector confirmed it opened and closed; exactly 2 backspaces in the same `wtype` call, never retried. If the key auto-repeats while you hold it, those extra repeats are left in place: the event count cannot prove what the app received. |
 
 ## IPC
 

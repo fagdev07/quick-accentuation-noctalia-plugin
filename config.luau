@@ -62,6 +62,19 @@ local function utf8ToCodepoints(s)
     return cps
 end
 
+-- First UTF-8 codepoint of s, rebuilt as a valid UTF-8 string. Never return a
+-- partial byte sequence: a broken trigger would be silently ignored.
+local function firstUtf8Char(s)
+    local cp = utf8ToCodepoints(tostring(s or ""))[1]
+    if cp == nil then return "" end
+    if cp < 128 then return string.char(cp) end
+    if cp < 2048 then return string.char(192 + math.floor(cp / 64), 128 + (cp % 64)) end
+    if cp < 65536 then
+        return string.char(224 + math.floor(cp / 4096), 128 + (math.floor(cp / 64) % 64), 128 + (cp % 64))
+    end
+    return string.char(240 + math.floor(cp / 262144), 128 + (math.floor(cp / 4096) % 64), 128 + (math.floor(cp / 64) % 64), 128 + (cp % 64))
+end
+
 local function escapeAscii(s)
     local cps = utf8ToCodepoints(tostring(s or ""))
     local out = {}
@@ -120,26 +133,9 @@ local function parseConf(text)
     for line in string.gmatch(text, "[^\r\n]+") do
         local char, rest = string.match(line, "^([^=])=(.*)$")
         if char and rest then
-            char = decodeEscapes(char)
-            char = string.lower(char)
-            if #char > 0 then
-                -- take first UTF-8 char
-                local cps = utf8ToCodepoints(char)
-                if #cps >= 1 then
-                    local c = char
-                    -- keep as single utf-8 char (may be multi-byte)
-                    -- rebuild first char only
-                    local first = utf8ToCodepoints(char)
-                    local b = {}
-                    local cp = first[1]
-                    if cp < 128 then b = {string.char(cp)}
-                    elseif cp < 2048 then b = {string.char(192+math.floor(cp/64),128+(cp%64))}
-                    elseif cp < 65536 then b = {string.char(224+math.floor(cp/4096),128+(math.floor(cp/64)%64),128+(cp%64))}
-                    else b = {string.char(240+math.floor(cp/262144),128+(math.floor(cp/4096)%64),128+(math.floor(cp/64)%64),128+(cp%64))}
-                    end
-                    c = table.concat(b)
-                    table.insert(result, { char = c, variants = decodeEscapes(rest) })
-                end
+            local ch = firstUtf8Char(string.lower(decodeEscapes(char)))
+            if #ch > 0 then
+                table.insert(result, { char = ch, variants = decodeEscapes(rest) })
             end
         end
     end
@@ -150,21 +146,10 @@ end
 local function serializeConf()
     local lines = {}
     for _, t in triggers do
-        local c = tostring(t.char or "")
+        local c = firstUtf8Char(string.lower(tostring(t.char or "")))
         local v = tostring(t.variants or "")
         if #c > 0 then
-            local cps = utf8ToCodepoints(c)
-            if #cps >= 1 then
-                local cp = cps[1]
-                local ch
-                if cp < 128 then ch = string.char(cp)
-                elseif cp < 2048 then ch = string.char(192+math.floor(cp/64),128+(cp%64))
-                elseif cp < 65536 then ch = string.char(224+math.floor(cp/4096),128+(math.floor(cp/64)%64),128+(cp%64))
-                else ch = string.char(240+math.floor(cp/262144),128+(math.floor(cp/4096)%64),128+(math.floor(cp/64)%64),128+(cp%64))
-                end
-                ch = string.lower(ch)
-                table.insert(lines, escapeAscii(ch) .. "=" .. escapeAscii(v))
-            end
+            table.insert(lines, escapeAscii(c) .. "=" .. escapeAscii(v))
         end
     end
     return table.concat(lines, "\n") .. "\n"
@@ -281,7 +266,9 @@ end
 
 local function handleChar(slot, value)
     if triggers[slot] then
-        triggers[slot].char = string.sub(tostring(value or ""), 1, 1)
+        -- One whole UTF-8 codepoint, not one byte (the daemon rejects a split
+        -- multi-byte sequence, so the trigger would look saved but never fire).
+        triggers[slot].char = firstUtf8Char(string.lower(tostring(value or "")))
         save()
         render()
     end
