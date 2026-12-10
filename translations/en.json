@@ -24,5 +24,15 @@
     "hint_next": "Next",
     "hint_config": "Triggers Config",
     "hint_cancel": "Cancel"
+  },
+  "config": {
+    "title": "Quick Accent — Triggers",
+    "description": "Add a trigger character and its accent options (comma-separated). First option is selected by default. Example: l → !,+,|",
+    "empty": "No triggers. Click '+ Add trigger' to create one.",
+    "add": "+ Add trigger",
+    "reset": "Reset defaults",
+    "saved": "Saved",
+    "error_no_data_dir": "Error: no data dir",
+    "save_error": "Save error: "
   }
 }

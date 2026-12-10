@@ -25,5 +25,15 @@
     "hint_insert": "Insérer",
     "hint_config": "Déclencheurs",
     "hint_cancel": "Annuler"
+  },
+  "config": {
+    "title": "Accent rapide — Déclencheurs",
+    "description": "Ajoutez un caractère déclencheur et ses options d'accent (séparées par des virgules). La première option est sélectionnée par défaut. Exemple : l → !,+,|",
+    "empty": "Aucun déclencheur. Cliquez sur « + Ajouter un déclencheur » pour en créer un.",
+    "add": "+ Ajouter un déclencheur",
+    "reset": "Réinitialiser",
+    "saved": "Enregistré",
+    "error_no_data_dir": "Erreur : aucun dossier de données",
+    "save_error": "Erreur d'enregistrement : "
   }
 }

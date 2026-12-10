@@ -25,5 +25,15 @@
     "hint_insert": "Insertar",
     "hint_config": "Disparadores",
     "hint_cancel": "Cancelar"
+  },
+  "config": {
+    "title": "Acento rápido — Disparadores",
+    "description": "Añade un carácter disparador y sus opciones de acento (separadas por comas). La primera opción queda seleccionada por defecto. Ejemplo: l → !,+,|",
+    "empty": "No hay disparadores. Pulsa '+ Añadir disparador' para crear uno.",
+    "add": "+ Añadir disparador",
+    "reset": "Restablecer valores",
+    "saved": "Guardado",
+    "error_no_data_dir": "Error: sin directorio de datos",
+    "save_error": "Error al guardar: "
   }
 }

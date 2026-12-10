@@ -5,6 +5,10 @@ local function log(msg)
     noctalia.log("[quick-accentuation-config] " .. msg)
 end
 
+local function tr(key)
+    return noctalia.tr("config." .. key)
+end
+
 local function configPath()
     local dir = noctalia.pluginDataDir()
     if dir == nil or dir == "" then return nil end
@@ -150,16 +154,16 @@ end
 local function save()
     local path = configPath()
     if path == nil then
-        statusMsg = "Error: no data dir"
+        statusMsg = tr("error_no_data_dir")
         return false
     end
     local ok, err = noctalia.writeFile(path, serializeConf())
     if ok ~= true then
-        statusMsg = "Save error: " .. tostring(err)
+        statusMsg = tr("save_error") .. tostring(err)
         log(statusMsg)
         return false
     end
-    statusMsg = "Saved"
+    statusMsg = tr("saved")
     return true
 end
 
@@ -218,19 +222,19 @@ local function resetDefaults()
     render()
 end
 
-local function render()
+render = function()
     local rows = {}
 
     table.insert(rows, ui.row({ justify = "space_between", align = "center" }, {
         ui.row({ gap = 8, align = "center" }, {
             ui.glyph({ name = "settings", size = 18, color = "primary" }),
-            ui.label({ text = "Quick Accent — Triggers", fontSize = 15, fontWeight = "bold", color = "on_surface" }),
+            ui.label({ text = tr("title"), fontSize = 15, fontWeight = "bold", color = "on_surface" }),
         }),
         ui.label({ text = statusMsg, fontSize = 11, color = "primary", opacity = 0.8 }),
     }))
 
     table.insert(rows, ui.label({
-        text = "Add a trigger character and its accent options (comma-separated). First option is selected by default. Example: l → !,+,|",
+        text = tr("description"),
         fontSize = 11,
         color = "on_surface",
         opacity = 0.65,
@@ -269,7 +273,7 @@ local function render()
 
     if #triggers == 0 then
         table.insert(triggerRows, ui.label({
-            text = "No triggers. Click '+ Add trigger' to create one.",
+            text = tr("empty"),
             fontSize = 12,
             color = "on_surface",
             opacity = 0.5,
@@ -281,11 +285,11 @@ local function render()
     }))
 
     table.insert(rows, ui.row({ gap = 8, justify = "space_between" }, {
-        ui.button({ text = "+ Add trigger", variant = "primary", onClick = function() addTrigger() end }),
-        ui.button({ text = "Reset defaults", variant = "secondary", onClick = function() resetDefaults() end }),
+        ui.button({ text = tr("add"), variant = "primary", onClick = function() addTrigger() end }),
+        ui.button({ text = tr("reset"), variant = "secondary", onClick = function() resetDefaults() end }),
     }))
 
-    panel.render(ui.column({ padding = 16, gap = 12, align = "stretch" }, rows))
+    panel.render(ui.column({ padding = 16, gap = 12, align = "stretch", flexGrow = 1 }, rows))
 end
 
 function onOpen(_context)

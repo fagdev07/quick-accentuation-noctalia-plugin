@@ -25,5 +25,15 @@
     "hint_insert": "Einfügen",
     "hint_config": "Auslöser",
     "hint_cancel": "Abbrechen"
+  },
+  "config": {
+    "title": "Schnellakzent — Auslöser",
+    "description": "Füge ein Auslösezeichen und seine Akzentoptionen hinzu (durch Kommas getrennt). Die erste Option ist standardmäßig ausgewählt. Beispiel: l → !,+,|",
+    "empty": "Keine Auslöser. Klicke auf „+ Auslöser hinzufügen“, um einen zu erstellen.",
+    "add": "+ Auslöser hinzufügen",
+    "reset": "Standardwerte",
+    "saved": "Gespeichert",
+    "error_no_data_dir": "Fehler: kein Datenverzeichnis",
+    "save_error": "Speicherfehler: "
   }
 }
