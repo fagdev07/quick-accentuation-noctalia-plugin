@@ -37,6 +37,18 @@ local function currentChar()
     return value
 end
 
+local function activatorLabel()
+    local key = noctalia.getConfig("activator_key")
+    if type(key) ~= "string" or key == "" then
+        return "Space"
+    end
+    key = string.lower(key)
+    if key == " " or key == "spacebar" then
+        return "Space"
+    end
+    return string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2)
+end
+
 local function render()
     if state.trigger == "" or #state.variants == 0 then
         panel.render(ui.column({
@@ -102,12 +114,70 @@ local function render()
         justify = "center",
     }, chips)
 
-    local hint = ui.label({
-        text = tr("panel.hint"),
-        fontSize = 11,
-        color = "on_surface",
-        opacity = 0.65,
-        textAlign = "center",
+    local function hintItem(width, color, children, actionText)
+        local band = 6
+        local side = 2
+        return ui.column({
+            width = width,
+            gap = 8,
+            align = "center",
+            justify = "center",
+        }, {
+            ui.column({
+                width = width,
+                radius = 7,
+                fill = color,
+                align = "center",
+            }, {
+                ui.row({
+                    width = width - side * 2,
+                    height = 32,
+                    radius = 6,
+                    fill = "surface_container_highest",
+                    border = color,
+                    borderWidth = 1,
+                    align = "center",
+                    justify = "center",
+                }, children),
+                ui.row({ width = width, height = band }),
+            }),
+            ui.label({
+                text = actionText,
+                fontSize = 10,
+                color = "on_surface",
+                opacity = 0.8,
+            }),
+        })
+    end
+
+    local hint = ui.row({
+        gap = 14,
+        align = "center",
+        justify = "center",
+        wrap = true,
+    }, {
+        hintItem(110, "primary", {
+            ui.label({
+                text = activatorLabel(),
+                fontSize = 11,
+                color = "on_surface",
+            }),
+        }, tr("panel.hint_next")),
+        hintItem(48, "error", {
+            ui.label({
+                text = "Esc",
+                fontSize = 11,
+                fontWeight = "bold",
+                color = "on_surface",
+            }),
+        }, tr("panel.hint_cancel")),
+        hintItem(110, "tertiary", {
+            ui.label({
+                text = "Backspace",
+                fontSize = 11,
+                color = "on_surface",
+            }),
+        }, tr("panel.hint_config")),
     })
 
     panel.render(ui.column({

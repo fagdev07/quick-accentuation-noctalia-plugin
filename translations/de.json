@@ -14,13 +14,16 @@
     },
     "backspace_before_inject": {
       "label": "Vor dem Einfügen löschen",
-      "description": "Löscht genau 2 Zeichen (die Auslösetaste und die durchgereichte Aktivierungstaste), bevor der gewählte Akzent eingegeben wird. Löschung und Akzent werden in einem einzigen wtype-Aufruf gesendet und nie wiederholt."
+      "description": "Löscht die Auslösetaste, bevor der gewählte Akzent eingegeben wird. Aktivierungstasten werden sofort entfernt. Löschung und Akzent werden in einem einzigen wtype-Aufruf gesendet und nie wiederholt."
     }
   },
   "panel": {
     "title": "Schnellakzent",
-    "hint": "Leertaste: weiter · Auslöser loslassen: einfügen · Esc: abbrechen",
     "no_trigger": "Kein aktiver Auslöser",
-    "selected": "Ausgewählt"
+    "selected": "Ausgewählt",
+    "hint_next": "Weiter",
+    "hint_insert": "Einfügen",
+    "hint_config": "Auslöser",
+    "hint_cancel": "Abbrechen"
   }
 }

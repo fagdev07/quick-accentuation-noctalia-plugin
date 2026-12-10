@@ -14,13 +14,16 @@
     },
     "backspace_before_inject": {
       "label": "Apagar antes de inserir",
-      "description": "Apaga exatamente 2 caracteres (a tecla gatilho e a tecla ativadora vazada) antes de digitar o acento selecionado. O apagamento e o acento são enviados em uma única chamada ao wtype e nunca são repetidos."
+      "description": "Apaga a tecla gatilho antes de digitar o acento selecionado. As pressões do ativador são removidas na hora. A exclusão e o acento são enviados em uma única chamada wtype e nunca são repetidos."
     }
   },
   "panel": {
     "title": "Acento rápido",
-    "hint": "Espaço: próximo · Soltar gatilho: inserir · Esc: cancelar",
     "no_trigger": "Nenhum gatilho ativo",
-    "selected": "Selecionado"
+    "selected": "Selecionado",
+    "hint_next": "Próximo",
+    "hint_insert": "Inserir",
+    "hint_config": "Gatilhos",
+    "hint_cancel": "Cancelar"
   }
 }

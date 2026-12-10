@@ -21,6 +21,7 @@ from typing import Protocol
 
 PLUGIN_ID = "fagdev07/quick-accentuation"
 PANEL_ID = f"{PLUGIN_ID}:selector"
+CONFIG_PANEL_ID = f"{PLUGIN_ID}:config"
 
 EV_KEY = 0x01
 KEY_DOWN = 1
@@ -369,6 +370,7 @@ class Sink(Protocol):
     def cycle_panel(self, index: int) -> None: ...
     def close_panel(self) -> None: ...
     def inject(self, text: str, backspaces: int) -> None: ...
+    def erase_char(self) -> None: ...
     def log(self, msg: str) -> None: ...
 
 class NoctaliaSink:
@@ -417,6 +419,14 @@ class NoctaliaSink:
 
     def close_panel(self) -> None:
         self._msg("panel-close", PANEL_ID)
+
+    def open_config_panel(self) -> None:
+        self._msg("panel-open", CONFIG_PANEL_ID)
+
+    def erase_char(self) -> None:
+        if not self.wtype:
+            return
+        self._run([self.wtype, "-k", "BackSpace"])
 
     def inject(self, text: str, backspaces: int) -> None:
         if not self.wtype:
@@ -507,9 +517,16 @@ class Engine:
             return
 
         if self.state == self.OPEN and code == self.activator_code and value == KEY_REPEAT:
+            self.sink.erase_char()
             return
 
         if value != KEY_DOWN:
+            return
+
+        if code == KEY_BACKSPACE and self.state == self.OPEN:
+            self.sink.close_panel()
+            self.sink.open_config_panel()
+            self._reset()
             return
 
         char = self._char_for_code(code)
@@ -565,6 +582,7 @@ class Engine:
                 self.index = (self.index + 1) % len(variants)
                 self.sink.cycle_panel(self.index + 1)
                 self.sink.log(f"CYCLE -> {self.index + 1}/{len(variants)}")
+            self.sink.erase_char()
         elif self.state == self.HOLDING:
             self.state = self.LATCH
             self.sink.log("space before hold threshold -> gesture cancelled")
@@ -576,6 +594,7 @@ class Engine:
         self.state = self.OPEN
         self.index = 0
         self.sink.open_panel(self.trigger_char, variants, 1)
+        self.sink.erase_char()
         self.sink.log(f"OPEN variants={len(variants)}")
 
     def _on_trigger_up(self) -> None:
@@ -589,7 +608,7 @@ class Engine:
     def _confirm(self) -> None:
         variants = self._variants_for(self.trigger_char)
         chosen = variants[self.index] if variants else self.trigger_char
-        backspaces = 2 if self.settings.backspace else 0
+        backspaces = 1 if self.settings.backspace else 0
 
         self.sink.log(f"CONFIRM backspaces={backspaces}")
         self._reset()

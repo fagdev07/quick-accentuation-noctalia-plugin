@@ -14,13 +14,16 @@
     },
     "backspace_before_inject": {
       "label": "Effacer avant d'insérer",
-      "description": "Supprime exactement 2 caractères (la touche déclencheur et la touche d'activation captée) avant de saisir l'accent sélectionné. La suppression et l'accent sont envoyés en un seul appel à wtype et ne sont jamais réessayés."
+      "description": "Supprime la touche déclencheur avant de saisir l'accent sélectionné. Les pressions de l'activateur sont supprimées immédiatement. La suppression et l'accent sont envoyés en un seul appel à wtype et ne sont jamais réessayés."
     }
   },
   "panel": {
     "title": "Accent rapide",
-    "hint": "Espace : suivant · Relâcher le déclencheur : insérer · Échap : annuler",
     "no_trigger": "Aucun déclencheur actif",
-    "selected": "Sélectionné"
+    "selected": "Sélectionné",
+    "hint_next": "Suivant",
+    "hint_insert": "Insérer",
+    "hint_config": "Déclencheurs",
+    "hint_cancel": "Annuler"
   }
 }

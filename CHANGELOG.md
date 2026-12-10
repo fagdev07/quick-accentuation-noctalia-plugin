@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.2] - 2026-12-10
+
+### Added
+- Activator key label on the panel's Next key.
+- Backspace shortcut to open trigger settings from the accent panel.
+
+### Changed
+- Redesigned the accent panel hints with keycap styling.
+- Accent insertion now removes activator presses immediately.
+
+### Fixed
+- Stray spaces while cycling accents.
+- Uppercase accents with case-sensitive triggers.
+- Helper recovery after suspend or a failed start.
+
 ## [0.4.1] - 2026-12-09
 
 ### Fixed

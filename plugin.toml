@@ -1,6 +1,6 @@
 id = "fagdev07/quick-accentuation"
 name = "Quick Accentuation"
-version = "0.4.1"
+version = "0.4.2"
 plugin_api = 56
 author = "fagdev07"
 license = "MIT"

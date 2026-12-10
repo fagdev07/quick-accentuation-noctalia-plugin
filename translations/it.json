@@ -14,13 +14,16 @@
     },
     "backspace_before_inject": {
       "label": "Cancella prima di inserire",
-      "description": "Cancella esattamente 2 caratteri (il tasto trigger e il tasto attivatore trapelato) prima di digitare l'accento selezionato. La cancellazione e l'accento vengono inviati in una sola chiamata a wtype e non vengono mai ripetuti."
+      "description": "Cancella il tasto trigger prima di digitare l'accento selezionato. Le pressioni dell'attivatore vengono rimosse subito. La cancellazione e l'accento vengono inviati in una sola chiamata a wtype e non vengono mai ripetuti."
     }
   },
   "panel": {
     "title": "Accento rapido",
-    "hint": "Spazio: successivo · Rilascia trigger: inserisci · Esc: annulla",
     "no_trigger": "Nessun trigger attivo",
-    "selected": "Selezionato"
+    "selected": "Selezionato",
+    "hint_next": "Successivo",
+    "hint_insert": "Inserisci",
+    "hint_config": "Trigger",
+    "hint_cancel": "Annulla"
   }
 }

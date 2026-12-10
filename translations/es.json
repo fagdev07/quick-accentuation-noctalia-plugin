@@ -14,13 +14,16 @@
     },
     "backspace_before_inject": {
       "label": "Borrar antes de insertar",
-      "description": "Borra exactamente 2 caracteres (la tecla disparadora y la tecla activadora filtrada) antes de escribir el acento seleccionado. El borrado y el acento se envían en una sola llamada a wtype y nunca se reintentan."
+      "description": "Borra la tecla disparadora antes de escribir el acento seleccionado. Las pulsaciones del activador se eliminan al instante. El borrado y el acento se envían en una sola llamada a wtype y nunca se reintentan."
     }
   },
   "panel": {
     "title": "Acento rápido",
-    "hint": "Espacio: siguiente · Soltar disparador: insertar · Esc: cancelar",
     "no_trigger": "Sin disparador activo",
-    "selected": "Seleccionado"
+    "selected": "Seleccionado",
+    "hint_next": "Siguiente",
+    "hint_insert": "Insertar",
+    "hint_config": "Disparadores",
+    "hint_cancel": "Cancelar"
   }
 }

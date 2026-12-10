@@ -56,7 +56,7 @@ For each trigger you can define a comma-separated list of options (the first one
 | `hold_ms` | `200` | How long a key must be held before the gesture is armed. |
 | `activation_window_ms` | `650` | How long you have to press the activator after holding the key. |
 | `activator_key` | `space` | Key used to open the menu and cycle through options. |
-| `backspace_before_inject` | `true` | Replaces the typed trigger/activator with the selected accent. |
+| `backspace_before_inject` | `true` | Replaces the typed trigger with the selected accent. Activator presses are erased immediately. |
 
 ## IPC
 
