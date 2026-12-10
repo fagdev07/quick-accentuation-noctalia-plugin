@@ -1,7 +1,6 @@
 # Quick Accentuation
 
-Type accents the easy way in Noctalia. Hold a key, press the activator, pick an accent, and it’s inserted right away.
-
+Type accents the easy way in Noctalia. Hold a key, press the activator, pick an accent, and it’s inserted right away. Also you can configure your own triggers and symbols.
 Inspired by PowerToys Quick Accent, built for Noctalia on Wayland.
 
 ## Requirements
@@ -20,7 +19,7 @@ sudo usermod -aG input "$USER"
 ```
 Log out and back in so the group change applies.
 
-**NixOS** (declarative)
+**NixOS**
 ```nix
 environment.systemPackages = with pkgs; [ wtype python3 ];
 users.users.<your-user>.extraGroups = [ "input" ];
@@ -41,13 +40,14 @@ You can keep typing normally while using the menu, and the accent is placed as s
 
 ## Configure your own triggers
 
-Open the config panel to customize which keys trigger the menu and which characters each one offers:
+Has a config panel to customize which keys trigger the menu and which characters each one offers.
+To open, press `Backspace` on the accent menu (The accentuation action would be canceled after pressing), or execute:
 
 ```sh
 noctalia msg panel-toggle fagdev07/quick-accentuation:config
 ```
 
-For each trigger you can define a comma-separated list of options (the first one is selected by default). Changes are picked up automatically by the helper.
+For each trigger you can define a comma-separated list of options (the first one is selected by default). It saves changes automatically so you don't have to do anything else.
 
 ## Settings
 
@@ -70,7 +70,6 @@ noctalia msg plugin fagdev07/quick-accentuation:selector all status     # log in
 
 ## Notes
 
-- No network access.
 - The helper starts and stops with the plugin; no manual setup needed after installation.
 - Plugin data is stored in `~/.local/state/noctalia/plugins/data/fagdev07/quick-accentuation/` (`triggers.conf`, `helper.log`, `helper.lock`).
 - After updating the plugin, reload or restart Noctalia so the helper restarts with the new version.
