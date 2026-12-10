@@ -31,6 +31,7 @@ KEY_ESC = 1
 KEY_BACKSPACE = 14
 KEY_LEFTSHIFT = 42
 KEY_RIGHTSHIFT = 54
+KEY_CAPSLOCK = 58
 KEY_SPACE = 57
 
 KEY_CODES = {
@@ -52,7 +53,7 @@ for _code, _char in KEY_CODES.items():
 EVENT_FMT = "llHHi"
 EVENT_SIZE = struct.calcsize(EVENT_FMT)
 
-DEFAULT_TRIGGERS = ("a", "e", "i", "o", "u", "n")
+DEFAULT_TRIGGERS = ("a", "e", "i", "o", "u", "n", "A", "E", "I", "O", "U", "N")
 
 DEFAULT_VARIANTS: dict[str, list[str]] = {
     "a": ["á", "à", "â", "ä", "ã", "å", "ā", "ă", "ą", "æ"],
@@ -139,9 +140,9 @@ def _clamp(value: int, low: int, high: int) -> int:
 
 def parse_triggers(value) -> tuple[str, ...] | None:
     if isinstance(value, str):
-        parts = [part.strip().lower() for part in value.split(",")]
+        parts = [part.strip() for part in value.split(",")]
     elif isinstance(value, (list, tuple)):
-        parts = [str(part).strip().lower() for part in value]
+        parts = [str(part).strip() for part in value]
     else:
         return None
     parsed = tuple(part for part in parts if len(part) == 1 and part.isalpha())
@@ -192,7 +193,6 @@ def load_triggers_conf(path: Path | None = None) -> tuple[tuple[str, ...], dict[
         char = _decode_conf_escapes(char_part.strip())
         if len(char) != 1:
             continue
-        char = char.lower()
         parsed = parse_variant_list(_decode_conf_escapes(rest))
         if not parsed:
             parsed = [char]
@@ -202,7 +202,18 @@ def load_triggers_conf(path: Path | None = None) -> tuple[tuple[str, ...], dict[
 
     if not order:
         return None
-    return tuple(order), variants
+    expanded_order: list[str] = []
+    expanded_variants: dict[str, list[str]] = {}
+    for char in order:
+        if char not in expanded_variants:
+            expanded_order.append(char)
+            expanded_variants[char] = variants[char]
+        if char.isalpha() and char.lower() == char:
+            upper = char.upper()
+            if upper not in expanded_variants:
+                expanded_order.append(upper)
+                expanded_variants[upper] = [v.upper() for v in variants[char]]
+    return tuple(expanded_order), expanded_variants
 
 def load_settings(
     settings_path: Path | None = None,
@@ -430,13 +441,10 @@ class Engine:
     def __init__(self, settings: Settings, sink: Sink):
         self.settings = settings
         self.sink = sink
-        self.trigger_codes = {
-            CHAR_TO_CODE[trigger]: trigger
-            for trigger in settings.triggers
-            if trigger in CHAR_TO_CODE
-        }
+        self.trigger_chars = set(settings.triggers)
         self.activator_code = self._resolve_activator(settings.activator_key)
         self.shift_keys: set[int] = set()
+        self.caps = False
         self._reset()
 
     @staticmethod
@@ -453,11 +461,7 @@ class Engine:
 
     def update_settings(self, settings: Settings) -> None:
         self.settings = settings
-        self.trigger_codes = {
-            CHAR_TO_CODE[trigger]: trigger
-            for trigger in settings.triggers
-            if trigger in CHAR_TO_CODE
-        }
+        self.trigger_chars = set(settings.triggers)
         self.activator_code = self._resolve_activator(settings.activator_key)
 
     def tick(self, now: float) -> None:
@@ -473,12 +477,25 @@ class Engine:
                 self.state = self.LATCH
                 self.sink.log("WINDOW EXPIRED -> gesture latched until trigger release")
 
+    def _char_for_code(self, code: int) -> str | None:
+        base = KEY_CODES.get(code)
+        if base is None or len(base) != 1:
+            return None
+        if base.isalpha():
+            upper = bool(self.shift_keys) != self.caps
+            return base.upper() if upper else base
+        return base
+
     def on_key(self, code: int, value: int, now: float) -> None:
         if code in (KEY_LEFTSHIFT, KEY_RIGHTSHIFT):
             if value == KEY_DOWN:
                 self.shift_keys.add(code)
             elif value == KEY_UP:
                 self.shift_keys.discard(code)
+            return
+        if code == KEY_CAPSLOCK:
+            if value == KEY_DOWN:
+                self.caps = not self.caps
             return
 
         if self.state != self.IDLE and code == self.trigger_code:
@@ -495,8 +512,9 @@ class Engine:
         if value != KEY_DOWN:
             return
 
-        if code in self.trigger_codes:
-            self._on_trigger_down(code, now)
+        char = self._char_for_code(code)
+        if char is not None and char in self.trigger_chars:
+            self._on_trigger_down(code, char, now)
         elif code == self.activator_code:
             self._on_activator(now)
         elif code == KEY_ESC:
@@ -522,11 +540,9 @@ class Engine:
             return [value.upper() for value in variants]
         return list(variants)
 
-    def _on_trigger_down(self, code: int, now: float) -> None:
+    def _on_trigger_down(self, code: int, char: str, now: float) -> None:
         if self.state != self.IDLE:
             return
-        base = self.trigger_codes[code]
-        char = base.upper() if self._shift() else base
         self.state = self.HOLDING
         self.trigger_code = code
         self.trigger_char = char

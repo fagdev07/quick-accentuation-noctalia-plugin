@@ -19,6 +19,12 @@ local function defaultTriggers()
         { char = "o", variants = "ó,ò,ô,ö,õ,ø,ō,ŏ,ő" },
         { char = "u", variants = "ú,ù,û,ü,ū,ŭ,ů,ű,ų" },
         { char = "n", variants = "ñ,ń,ň,ņ,ŋ" },
+        { char = "A", variants = "Á,À,Â,Ä,Ã,Å,Ā,Ă,Ą,Æ" },
+        { char = "E", variants = "É,È,Ê,Ë,Ē,Ĕ,Ė,Ę,Ě" },
+        { char = "I", variants = "Í,Ì,Î,Ï,Ī,Ĭ,Į,I" },
+        { char = "O", variants = "Ó,Ò,Ô,Ö,Õ,Ø,Ō,Ŏ,Ő" },
+        { char = "U", variants = "Ú,Ù,Û,Ü,Ū,Ŭ,Ů,Ű,Ų" },
+        { char = "N", variants = "Ñ,Ń,Ň,Ņ,Ŋ" },
     }
 end
 
@@ -178,7 +184,7 @@ local render
 
 local function setChar(slot, value)
     if triggers[slot] then
-                        triggers[slot].char = firstUtf8Char(string.lower(tostring(value or "")))
+        triggers[slot].char = firstUtf8Char(tostring(value or ""))
         save()
         render()
     end
