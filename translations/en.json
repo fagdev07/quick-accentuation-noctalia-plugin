@@ -14,7 +14,7 @@
     },
     "backspace_before_inject": {
       "label": "Backspace before inject",
-      "description": "Delete the trigger key before typing the selected accent. Activator presses are removed immediately. The deletion and the accent are sent in one wtype call and never retried."
+      "description": "The trigger and activator presses are removed and the accent is typed in one wtype call, never retried."
     }
   },
   "panel": {

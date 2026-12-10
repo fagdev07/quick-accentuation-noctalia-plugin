@@ -14,7 +14,7 @@
     },
     "backspace_before_inject": {
       "label": "Effacer avant d'insérer",
-      "description": "Supprime la touche déclencheur avant de saisir l'accent sélectionné. Les pressions de l'activateur sont supprimées immédiatement. La suppression et l'accent sont envoyés en un seul appel à wtype et ne sont jamais réessayés."
+      "description": "Le déclencheur et les pressions de l'activateur sont supprimés et l'accent est saisi en un seul appel à wtype, sans nouvel essai."
     }
   },
   "panel": {

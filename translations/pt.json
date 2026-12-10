@@ -14,7 +14,7 @@
     },
     "backspace_before_inject": {
       "label": "Apagar antes de inserir",
-      "description": "Apaga a tecla gatilho antes de digitar o acento selecionado. As pressões do ativador são removidas na hora. A exclusão e o acento são enviados em uma única chamada wtype e nunca são repetidos."
+      "description": "O gatilho e as pressões do ativador são removidos e o acento é digitado em uma única chamada wtype, sem repetir."
     }
   },
   "panel": {

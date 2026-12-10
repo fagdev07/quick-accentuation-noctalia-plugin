@@ -40,7 +40,7 @@ local function startHelper()
     local dataDir = noctalia.pluginDataDir() or dir
     local logFile = dataDir .. "/helper.log"
     local cmd = "export QUICK_ACCENTUATION_LOG_FILE=" .. shellQuote(logFile)
-        .. "; while true; do python3 " .. shellQuote(dir .. "/" .. HELPER_REL) .. "; sleep 2; done"
+        .. "; exec python3 " .. shellQuote(dir .. "/" .. HELPER_REL)
 
     streamActive = noctalia.runStream(cmd, function(line)
         if type(line) ~= "string" then
@@ -68,6 +68,14 @@ end
 
 function onConfigChanged()
     startHelper()
+end
+
+function onDisable()
+    streamActive = false
+end
+
+function onUninstall()
+    streamActive = false
 end
 
 startHelper()

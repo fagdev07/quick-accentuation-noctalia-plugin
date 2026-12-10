@@ -517,7 +517,6 @@ class Engine:
             return
 
         if self.state == self.OPEN and code == self.activator_code and value == KEY_REPEAT:
-            self.sink.erase_char()
             return
 
         if value != KEY_DOWN:
@@ -544,6 +543,7 @@ class Engine:
         self.hold_start = 0.0
         self.armed_at = 0.0
         self.index = 0
+        self.activator_presses = 0
 
     def _shift(self) -> bool:
         return bool(self.shift_keys)
@@ -577,12 +577,12 @@ class Engine:
                 self.state = self.LATCH
                 self.sink.log("space outside window -> ignored (latched)")
         elif self.state == self.OPEN:
+            self.activator_presses += 1
             variants = self._variants_for(self.trigger_char)
             if len(variants) > 1:
                 self.index = (self.index + 1) % len(variants)
                 self.sink.cycle_panel(self.index + 1)
                 self.sink.log(f"CYCLE -> {self.index + 1}/{len(variants)}")
-            self.sink.erase_char()
         elif self.state == self.HOLDING:
             self.state = self.LATCH
             self.sink.log("space before hold threshold -> gesture cancelled")
@@ -593,8 +593,8 @@ class Engine:
         variants = self._variants_for(self.trigger_char)
         self.state = self.OPEN
         self.index = 0
+        self.activator_presses = 1
         self.sink.open_panel(self.trigger_char, variants, 1)
-        self.sink.erase_char()
         self.sink.log(f"OPEN variants={len(variants)}")
 
     def _on_trigger_up(self) -> None:
@@ -608,7 +608,7 @@ class Engine:
     def _confirm(self) -> None:
         variants = self._variants_for(self.trigger_char)
         chosen = variants[self.index] if variants else self.trigger_char
-        backspaces = 1 if self.settings.backspace else 0
+        backspaces = self.activator_presses + (1 if self.settings.backspace else 0)
 
         self.sink.log(f"CONFIRM backspaces={backspaces}")
         self._reset()

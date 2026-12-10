@@ -14,7 +14,7 @@
     },
     "backspace_before_inject": {
       "label": "Cancella prima di inserire",
-      "description": "Cancella il tasto trigger prima di digitare l'accento selezionato. Le pressioni dell'attivatore vengono rimosse subito. La cancellazione e l'accento vengono inviati in una sola chiamata a wtype e non vengono mai ripetuti."
+      "description": "Il trigger e le pressioni dell'attivatore vengono rimossi e l'accento viene digitato in una sola chiamata wtype, senza riprovare."
     }
   },
   "panel": {

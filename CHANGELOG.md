@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.3] - 2026-12-10
+
+### Fixed
+- Config panel add trigger, scrolling, and translations.
+- Helper cleanup on disable or uninstall.
+- Accent insertion now happens in one action.
+
 ## [0.4.2] - 2026-12-10
 
 ### Added

@@ -14,7 +14,7 @@
     },
     "backspace_before_inject": {
       "label": "Vor dem Einfügen löschen",
-      "description": "Löscht die Auslösetaste, bevor der gewählte Akzent eingegeben wird. Aktivierungstasten werden sofort entfernt. Löschung und Akzent werden in einem einzigen wtype-Aufruf gesendet und nie wiederholt."
+      "description": "Auslöser und Aktivierungstasten werden entfernt und der Akzent wird in einem einzigen wtype-Aufruf eingegeben, ohne Wiederholung."
     }
   },
   "panel": {

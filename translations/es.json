@@ -14,7 +14,7 @@
     },
     "backspace_before_inject": {
       "label": "Borrar antes de insertar",
-      "description": "Borra la tecla disparadora antes de escribir el acento seleccionado. Las pulsaciones del activador se eliminan al instante. El borrado y el acento se envían en una sola llamada a wtype y nunca se reintentan."
+      "description": "El disparador y las pulsaciones del activador se eliminan y el acento se escribe en una sola llamada a wtype, sin reintentos."
     }
   },
   "panel": {
