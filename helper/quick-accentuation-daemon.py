@@ -681,8 +681,20 @@ def run_daemon() -> int:
                 engine.reset()
 
             if not fds:
-                log("all keyboard devices are gone; exiting")
-                break
+                log("all keyboard devices are gone; waiting for keyboard")
+                time.sleep(2)
+                devices = open_keyboard_devices()
+                if devices:
+                    settings = load_settings()
+                    triggers = load_triggers()
+                    engine = GestureEngine(settings, sink, debug=debug, triggers=triggers)
+                    last_mtimes = watched_mtimes()
+                    last_settings_check = time.monotonic()
+                    for fd, name in devices:
+                        fds.append(fd)
+                        name_by_fd[fd] = name
+                        log(f"listening: {name}")
+                continue
     finally:
         log("shutting down; closing selector panel")
         try:

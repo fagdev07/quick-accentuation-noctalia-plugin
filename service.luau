@@ -39,15 +39,15 @@ local function startHelper()
 
     local dataDir = noctalia.pluginDataDir() or dir
     local logFile = dataDir .. "/helper.log"
-    local cmd = "QUICK_ACCENTUATION_LOG_FILE=" .. shellQuote(logFile)
-        .. " exec python3 " .. shellQuote(dir .. "/" .. HELPER_REL)
+    local cmd = "export QUICK_ACCENTUATION_LOG_FILE=" .. shellQuote(logFile)
+        .. "; while true; do python3 " .. shellQuote(dir .. "/" .. HELPER_REL) .. "; sleep 2; done"
 
     streamActive = noctalia.runStream(cmd, function(line)
-                        if type(line) ~= "string" then
+        if type(line) ~= "string" then
             return
         end
         if string.find(line, "no keyboard /dev/input", 1, true) then
-                                    log(line)
+            log(line)
             notify("No keyboard access. Add your user to the 'input' group, then log out and back in.")
         elseif string.find(line, "ERROR", 1, true) then
             log(line)
